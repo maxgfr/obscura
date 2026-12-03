@@ -1,38 +1,40 @@
 //! Sealed recordings (FORMAT.md), byte-compatible with the web app's
-//! `src/crypto/format.ts` and `src/crypto/stream.ts`: a header naming the
-//! Argon2id costs and salt, then AES-256-GCM chunks whose nonce is
-//! `prefix(7) ‖ counter u32 BE ‖ last(1)` and whose AAD is SHA-256(header).
+//! `src/crypto/format.ts` and `src/crypto/stream.ts`: a header with the
+//! format version, the Argon2id salt and a random file id, then chunks sealed
+//! with pqbox's XChaCha20-Poly1305 (random nonce each), whose associated data
+//! is `SHA-256(header) ‖ counter u32 BE ‖ last(1)`. The Argon2id costs are a
+//! constant of the format version ([`KDF_COSTS`]), never read from a file.
 
-use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Nonce};
 use anyhow::{bail, Context, Result};
-use sha2::{Digest, Sha256};
+use pqbox::aead::{self, Algorithm};
+use pqbox::hash::sha256;
+use pqbox::password::{self, Params};
 use std::io::{BufRead, Read, Write};
 use zeroize::Zeroizing;
 
 use crate::kdf;
 
-pub const MAGIC: &[u8; 8] = b"OBSCURA1";
-pub const KDF_ARGON2ID: u8 = 1;
-pub const SALT_LEN: usize = 16;
-pub const PREFIX_LEN: usize = 7;
-pub const TAG_LEN: usize = 16;
+/// `OBSCURA` then the format version, as an ASCII digit.
+pub const MAGIC_PREFIX: &[u8; 7] = b"OBSCURA";
+pub const FORMAT_VERSION: u8 = 2;
+pub const MAGIC: &[u8; 8] = b"OBSCURA2";
+pub const SALT_LEN: usize = password::SALT_LEN;
+pub const FILE_ID_LEN: usize = 16;
+/// pqbox AEAD overhead per chunk: 6-byte header, 24-byte nonce, 16-byte tag.
+pub const CHUNK_OVERHEAD: usize = 46;
 pub const DEFAULT_CHUNK_LOG2: u8 = 16;
+/// Fixed part of the header, before the MIME type.
+pub const HEADER_FIXED_LEN: usize = 43;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KdfParams {
-    pub m: u32,
-    pub t: u32,
-    pub p: u8,
-}
-
-pub const DEFAULT_KDF: KdfParams = KdfParams { m: 64 * 1024, t: 3, p: 1 };
+/// Argon2id costs of format 2: 64 MiB, 3 passes, 1 lane (pqbox's defaults, written out so a
+/// change of defaults in pqbox cannot change the format).
+pub const KDF_COSTS: Params = Params { m_cost: 64 * 1024, t_cost: 3, p_cost: 1 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
-    pub kdf: KdfParams,
     pub salt: [u8; SALT_LEN],
-    pub prefix: [u8; PREFIX_LEN],
+    /// Random per file: binds every chunk to its own recording.
+    pub file_id: [u8; FILE_ID_LEN],
     pub chunk_log2: u8,
     pub mime: String,
 }
@@ -43,19 +45,15 @@ impl Header {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        check(&self.kdf, self.chunk_log2)?;
+        check_chunk_log2(self.chunk_log2)?;
         let mime = self.mime.as_bytes();
         if mime.len() > 255 {
             bail!("mime too long");
         }
-        let mut out = Vec::with_capacity(44 + mime.len());
+        let mut out = Vec::with_capacity(HEADER_FIXED_LEN + mime.len());
         out.extend_from_slice(MAGIC);
-        out.push(KDF_ARGON2ID);
-        out.extend_from_slice(&self.kdf.m.to_be_bytes());
-        out.extend_from_slice(&self.kdf.t.to_be_bytes());
-        out.push(self.kdf.p);
         out.extend_from_slice(&self.salt);
-        out.extend_from_slice(&self.prefix);
+        out.extend_from_slice(&self.file_id);
         out.push(self.chunk_log2);
         out.extend_from_slice(&(mime.len() as u16).to_be_bytes());
         out.extend_from_slice(mime);
@@ -64,22 +62,23 @@ impl Header {
 
     /// Reads a header; returns it with its raw bytes (the AAD is their hash).
     pub fn read(r: &mut impl Read) -> Result<(Header, Vec<u8>)> {
-        let mut fixed = [0u8; 44];
-        r.read_exact(&mut fixed).context("not a sealed recording (too short)")?;
-        if &fixed[..8] != MAGIC {
+        let mut magic = [0u8; 8];
+        r.read_exact(&mut magic).context("not a sealed recording (too short)")?;
+        if &magic[..7] != MAGIC_PREFIX {
             bail!("not a sealed recording (bad magic)");
         }
-        if fixed[8] != KDF_ARGON2ID {
-            bail!("unknown key derivation {}", fixed[8]);
+        if &magic != MAGIC {
+            bail!(
+                "unsupported sealed format {:?}: this version of obscura reads format {FORMAT_VERSION} only",
+                String::from_utf8_lossy(&magic[7..])
+            );
         }
-        let kdf = KdfParams {
-            m: u32::from_be_bytes(fixed[9..13].try_into()?),
-            t: u32::from_be_bytes(fixed[13..17].try_into()?),
-            p: fixed[17],
-        };
-        let chunk_log2 = fixed[41];
-        check(&kdf, chunk_log2)?;
-        let mime_len = u16::from_be_bytes(fixed[42..44].try_into()?) as usize;
+        let mut fixed = [0u8; HEADER_FIXED_LEN];
+        fixed[..8].copy_from_slice(&magic);
+        r.read_exact(&mut fixed[8..]).context("truncated header")?;
+        let chunk_log2 = fixed[40];
+        check_chunk_log2(chunk_log2)?;
+        let mime_len = u16::from_be_bytes(fixed[41..43].try_into()?) as usize;
         if mime_len > 255 {
             bail!("mime too long");
         }
@@ -88,63 +87,54 @@ impl Header {
         let mut raw = fixed.to_vec();
         raw.extend_from_slice(&mime);
         let header = Header {
-            kdf,
-            salt: fixed[18..34].try_into()?,
-            prefix: fixed[34..41].try_into()?,
+            salt: fixed[8..24].try_into()?,
+            file_id: fixed[24..40].try_into()?,
             chunk_log2,
             mime: String::from_utf8(mime).context("mime is not UTF-8")?,
         };
         Ok((header, raw))
     }
 
-    pub fn fresh(mime: &str, kdf: KdfParams) -> Result<Header> {
-        let mut salt = [0u8; SALT_LEN];
-        let mut prefix = [0u8; PREFIX_LEN];
-        getrandom::fill(&mut salt).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
-        getrandom::fill(&mut prefix).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
-        Ok(Header { kdf, salt, prefix, chunk_log2: DEFAULT_CHUNK_LOG2, mime: mime.to_string() })
+    pub fn fresh(mime: &str) -> Result<Header> {
+        let mut rng = rng();
+        let salt = password::generate_salt(&mut rng);
+        let file_id = aead::generate_key(&mut rng)[..FILE_ID_LEN].try_into()?;
+        Ok(Header { salt, file_id, chunk_log2: DEFAULT_CHUNK_LOG2, mime: mime.to_string() })
     }
 }
 
-/// The bounds a reader accepts, so a forged header cannot make it allocate gigabytes.
-fn check(k: &KdfParams, chunk_log2: u8) -> Result<()> {
-    if !(1..=8).contains(&k.p) {
-        bail!("bad lanes");
-    }
-    if !(1..=16).contains(&k.t) {
-        bail!("bad iterations");
-    }
-    if k.m < 8.max(8 * k.p as u32) || k.m > 1024 * 1024 {
-        bail!("bad memory cost");
-    }
+/// The operating system's CSPRNG, which pqbox draws keys, salts and nonces from.
+pub fn rng() -> rand_core::UnwrapErr<getrandom::SysRng> {
+    rand_core::UnwrapErr(getrandom::SysRng)
+}
+
+/// The chunk sizes a reader accepts, so a forged header cannot make it allocate gigabytes.
+fn check_chunk_log2(chunk_log2: u8) -> Result<()> {
     if !(10..=24).contains(&chunk_log2) {
         bail!("bad chunk size");
     }
     Ok(())
 }
 
-pub fn nonce(prefix: &[u8; PREFIX_LEN], counter: u32, last: bool) -> [u8; 12] {
-    let mut n = [0u8; 12];
-    n[..7].copy_from_slice(prefix);
-    n[7..11].copy_from_slice(&counter.to_be_bytes());
-    n[11] = last as u8;
-    n
-}
-
-pub fn cipher(key: &[u8; 32]) -> Aes256Gcm {
-    Aes256Gcm::new_from_slice(key).expect("32-byte key")
+/// Associated data of chunk `counter`: SHA-256(header) ‖ counter u32 BE ‖ last(1).
+pub fn chunk_aad(header_hash: &[u8; 32], counter: u32, last: bool) -> [u8; 37] {
+    let mut a = [0u8; 37];
+    a[..32].copy_from_slice(header_hash);
+    a[32..36].copy_from_slice(&counter.to_be_bytes());
+    a[36] = last as u8;
+    a
 }
 
 pub fn derive(passphrase: &str, h: &Header) -> Result<Zeroizing<[u8; 32]>> {
-    kdf::derive(passphrase.as_bytes(), &h.salt, h.kdf)
+    kdf::derive(passphrase.as_bytes(), &h.salt)
 }
 
 /// Seals `input` to `out`. Chunks are emitted only when more than a chunk is
 /// buffered, so the last chunk is never empty unless the input is.
 pub fn seal(input: &mut impl Read, out: &mut impl Write, key: &[u8; 32], header: &Header) -> Result<u64> {
     let raw = header.encode()?;
-    let aad: [u8; 32] = Sha256::digest(&raw).into();
-    let aes = cipher(key);
+    let hash = sha256(&raw);
+    let mut rng = rng();
     out.write_all(&raw)?;
     let size = header.chunk_size();
     let mut cur = read_full(input, size)?;
@@ -153,10 +143,9 @@ pub fn seal(input: &mut impl Read, out: &mut impl Write, key: &[u8; 32], header:
     loop {
         let next = if cur.len() == size { read_full(input, size)? } else { Vec::new() };
         let last = next.is_empty();
-        let n = nonce(&header.prefix, counter, last);
-        let ct = aes
-            .encrypt(Nonce::from_slice(&n), Payload { msg: &cur, aad: &aad })
-            .map_err(|_| anyhow::anyhow!("encryption failed"))?;
+        let aad = chunk_aad(&hash, counter, last);
+        let ct = aead::encrypt(Algorithm::XChaCha20Poly1305, key, &cur, &aad, &mut rng)
+            .map_err(|e| anyhow::anyhow!("encryption failed: {e}"))?;
         out.write_all(&ct)?;
         written += ct.len() as u64;
         if last {
@@ -205,15 +194,14 @@ pub fn open(
     key: &[u8; 32],
     partial: bool,
 ) -> Result<OpenReport> {
-    let aad: [u8; 32] = Sha256::digest(raw_header).into();
-    let aes = cipher(key);
-    let sealed = header.chunk_size() + TAG_LEN;
+    let hash = sha256(raw_header);
+    let sealed = header.chunk_size() + CHUNK_OVERHEAD;
     let mut counter: u32 = 0;
     let mut plaintext = 0u64;
     let truncated = |counter, plaintext| Ok(OpenReport { outcome: Outcome::Truncated, chunks: counter, plaintext });
     loop {
         let chunk = read_full(input, sealed)?;
-        if chunk.len() < TAG_LEN {
+        if chunk.len() < CHUNK_OVERHEAD {
             if partial && counter > 0 {
                 return truncated(counter, plaintext);
             }
@@ -221,9 +209,7 @@ pub fn open(
         }
         // Last when nothing follows a full chunk, or when the chunk is short.
         let last = chunk.len() < sealed || input.fill_buf()?.is_empty();
-        let try_open = |flag: bool| {
-            aes.decrypt(Nonce::from_slice(&nonce(&header.prefix, counter, flag)), Payload { msg: &chunk, aad: &aad })
-        };
+        let try_open = |flag: bool| aead::decrypt(key, &chunk, &chunk_aad(&hash, counter, flag));
         match try_open(last) {
             Ok(pt) => {
                 out.write_all(&pt)?;
@@ -261,10 +247,8 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    const FAST: KdfParams = KdfParams { m: 64, t: 1, p: 1 };
-
     fn header() -> Header {
-        Header { chunk_log2: 10, ..Header::fresh("video/mp4", FAST).unwrap() }
+        Header { chunk_log2: 10, ..Header::fresh("video/mp4").unwrap() }
     }
 
     fn roundtrip(len: usize) {
@@ -297,7 +281,7 @@ mod tests {
         let mut sealed = Vec::new();
         seal(&mut Cursor::new(&data), &mut sealed, &key, &h).unwrap();
         let raw = h.encode().unwrap();
-        let cut = &sealed[..raw.len() + 2 * 1040];
+        let cut = &sealed[..raw.len() + 2 * (1024 + CHUNK_OVERHEAD)];
         let mut r = Cursor::new(cut);
         let (h2, raw2) = Header::read(&mut r).unwrap();
         assert!(open(&mut r, &mut Vec::new(), &h2, &raw2, &key, false).is_err());
@@ -326,12 +310,58 @@ mod tests {
     }
 
     #[test]
+    fn chunks_are_xchacha20poly1305_and_bound_to_their_file() {
+        let key = [3u8; 32];
+        let a = header();
+        let b = Header { file_id: header().file_id, ..a.clone() };
+        let (mut one, mut two) = (Vec::new(), Vec::new());
+        seal(&mut Cursor::new(vec![5u8; 3000]), &mut one, &key, &a).unwrap();
+        seal(&mut Cursor::new(vec![5u8; 3000]), &mut two, &key, &b).unwrap();
+        let head = a.encode().unwrap().len();
+        // pqbox AEAD object: "PQB", version, type 0x31, cipher 0x01 (XChaCha20-Poly1305).
+        assert_eq!(&one[head..head + 3], b"PQB");
+        assert_eq!(one[head + 4..head + 6], [0x31, 0x01]);
+        // Same key, salt and plaintext: chunk 0 of the other file does not open in this one.
+        let size = 1024 + CHUNK_OVERHEAD;
+        let mut spliced = one.clone();
+        spliced[head..head + size].copy_from_slice(&two[head..head + size]);
+        let mut r = Cursor::new(&spliced);
+        let (h, raw) = Header::read(&mut r).unwrap();
+        assert!(open(&mut r, &mut Vec::new(), &h, &raw, &key, true).is_err());
+    }
+
+    #[test]
     fn rejects_hostile_headers() {
         let mut raw = header().encode().unwrap();
-        raw[9..13].copy_from_slice(&u32::MAX.to_be_bytes());
+        raw[40] = 40;
         assert!(Header::read(&mut Cursor::new(&raw)).is_err());
         let mut raw = header().encode().unwrap();
         raw[0] = b'X';
-        assert!(Header::read(&mut Cursor::new(&raw)).is_err());
+        let err = Header::read(&mut Cursor::new(&raw)).unwrap_err().to_string();
+        assert!(err.contains("bad magic"), "{err}");
+        let mut raw = header().encode().unwrap();
+        raw[7] = b'3';
+        let err = Header::read(&mut Cursor::new(&raw)).unwrap_err().to_string();
+        assert!(err.contains("unsupported sealed format \"3\""), "{err}");
+    }
+
+    #[test]
+    fn refuses_obscura1_files_before_deriving_anything() {
+        // OBSCURA1: magic, kdf id, m, t, p, salt, nonce prefix, chunk_log2, mime_len, mime.
+        let mut v1 = b"OBSCURA1".to_vec();
+        v1.push(1);
+        v1.extend_from_slice(&u32::MAX.to_be_bytes());
+        v1.extend_from_slice(&[0u8; 60]);
+        let err = Header::read(&mut Cursor::new(&v1)).unwrap_err().to_string();
+        assert!(err.contains("unsupported sealed format \"1\""), "{err}");
+    }
+
+    #[test]
+    fn the_key_uses_the_format_costs() {
+        let h = header();
+        let key = derive("pass", &h).unwrap();
+        let direct =
+            password::derive_key(b"pass", &h.salt, Params { m_cost: 65536, t_cost: 3, p_cost: 1 }, 32).unwrap();
+        assert_eq!(key.as_slice(), direct.as_bytes());
     }
 }

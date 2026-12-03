@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { importKey } from "../crypto/kdf";
+import { generateKey } from "pqbox";
 import { concat, openSealed } from "../crypto/stream";
 import { recordingName } from "./names";
 import { appendOnlyStream, createPipeline } from "./pipeline";
@@ -36,13 +36,12 @@ describe("pipeline", () => {
 
   test("seals with the session key; the CLI-compatible header names the mime", async () => {
     const sink = memory();
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const key = await importKey(crypto.getRandomValues(new Uint8Array(32)));
-    const kdf = { m: 64, t: 1, p: 1 };
+    const salt = generateKey().slice(0, 16);
+    const key = generateKey();
     const p = await createPipeline(sink, {
       mp4: false,
       mime: "video/webm",
-      seal: { key, salt, kdf },
+      seal: { key, salt },
     });
     const data = crypto.getRandomValues(new Uint8Array(65536));
     await p.push(data);
@@ -50,7 +49,6 @@ describe("pipeline", () => {
     await p.finish();
     const res = await openSealed(sink.bytes(), async (h) => {
       expect(h.salt).toEqual(salt);
-      expect(h.kdf).toEqual(kdf);
       return key;
     });
     expect(res.header.mime).toBe("video/webm");

@@ -179,7 +179,7 @@ fn decrypt(input: &Path, output: Option<PathBuf>, partial: bool, force: bool, pa
     let (header, raw) = Header::read(&mut r)?;
     let out_path = output.unwrap_or_else(|| decrypt_target(input, &header.mime));
     let passphrase = pass.get(false)?;
-    eprintln!("deriving the key (Argon2id, {} MiB)…", header.kdf.m / 1024);
+    eprintln!("deriving the key (Argon2id, {} MiB)…", seal::KDF_COSTS.m_cost / 1024);
     let key = seal::derive(&passphrase, &header)?;
     let file = create(&out_path, force)?;
     let mut w = BufWriter::with_capacity(1 << 20, file);
@@ -209,7 +209,7 @@ fn decrypt(input: &Path, output: Option<PathBuf>, partial: bool, force: bool, pa
 fn encrypt(input: &Path, output: Option<PathBuf>, force: bool, pass: &Pass) -> Result<()> {
     let out_path = output.unwrap_or_else(|| PathBuf::from(format!("{}.obscura", input.display())));
     let passphrase = pass.get(true)?;
-    let header = Header::fresh(mime_for(input), seal::DEFAULT_KDF)?;
+    let header = Header::fresh(mime_for(input))?;
     let key = seal::derive(&passphrase, &header)?;
     let mut r = BufReader::with_capacity(
         1 << 20,
@@ -235,7 +235,9 @@ fn inspect(input: &Path, verify: bool, as_json: bool, pass: &Pass) -> Result<()>
                 "container": "sealed",
                 "size": size,
                 "mime": h.mime,
-                "kdf": { "algorithm": "argon2id", "memory_kib": h.kdf.m, "iterations": h.kdf.t, "lanes": h.kdf.p },
+                "format": seal::FORMAT_VERSION,
+                "kdf": { "algorithm": "argon2id", "memory_kib": seal::KDF_COSTS.m_cost, "iterations": seal::KDF_COSTS.t_cost, "lanes": seal::KDF_COSTS.p_cost },
+                "cipher": "xchacha20poly1305",
                 "chunk_size": h.chunk_size(),
             });
             if verify {
@@ -251,7 +253,14 @@ fn inspect(input: &Path, verify: bool, as_json: bool, pass: &Pass) -> Result<()>
                 println!("{}", serde_json::to_string_pretty(&out)?);
             } else {
                 println!("sealed recording ({} bytes), contains {}", size, h.mime);
-                println!("key: Argon2id, {} MiB, {} passes, {} lane(s)", h.kdf.m / 1024, h.kdf.t, h.kdf.p);
+                println!(
+                    "key: Argon2id, {} MiB, {} passes, {} lane(s) (fixed by format {})",
+                    seal::KDF_COSTS.m_cost / 1024,
+                    seal::KDF_COSTS.t_cost,
+                    seal::KDF_COSTS.p_cost,
+                    seal::FORMAT_VERSION
+                );
+                println!("cipher: XChaCha20-Poly1305 (pqbox), {} KiB chunks", h.chunk_size() / 1024);
                 if let Some(v) = out.get("verified") {
                     if v["complete"] == json!(true) {
                         println!(
@@ -321,7 +330,7 @@ fn repair(input: &Path, output: Option<PathBuf>, force: bool) -> Result<()> {
 fn selftest(as_json: bool) -> Result<()> {
     let mut checks = Vec::new();
     // Sealing round trip, with cheap costs (the format carries them).
-    let header = Header { chunk_log2: 10, ..Header::fresh("video/mp4", seal::KdfParams { m: 256, t: 1, p: 1 })? };
+    let header = Header { chunk_log2: 10, ..Header::fresh("video/mp4")? };
     let key = seal::derive("selftest", &header)?;
     let data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
     let mut sealed = Vec::new();

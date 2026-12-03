@@ -4,8 +4,6 @@
  */
 import { signal } from "@preact/signals";
 import type { AudioBlock } from "../audio/mixer";
-import { DEFAULT_KDF, SALT_LEN } from "../crypto/format";
-import { importKey } from "../crypto/kdf";
 import type { SealKey } from "../crypto/stream";
 import { trustedScriptUrl } from "../security";
 import { settings } from "../ui/settings";
@@ -38,33 +36,31 @@ export const recError = signal<string | null>(null);
 
 /** The session's encryption key; the passphrase itself is never kept. */
 export const sealKey = signal<SealKey | null>(null);
-export const deriving = signal<number | null>(null);
+/** True while a passphrase is being stretched. */
+export const deriving = signal(false);
 
 export async function setPassphrase(passphrase: string): Promise<void> {
   if (!passphrase) {
     sealKey.value = null;
     return;
   }
-  const salt = crypto.getRandomValues(new Uint8Array(SALT_LEN));
-  const kdf = DEFAULT_KDF;
-  deriving.value = 0;
+  deriving.value = true;
   const worker = new Worker(trustedScriptUrl(__KDF_WORKER_URL__) as string, { type: "module" });
   try {
-    const raw = await new Promise<Uint8Array>((ok, fail) => {
+    const { key, salt } = await new Promise<{ key: Uint8Array; salt: Uint8Array }>((ok, fail) => {
       worker.onmessage = (
-        e: MessageEvent<{ progress?: number; key?: Uint8Array; error?: string }>,
+        e: MessageEvent<{ key?: Uint8Array; salt?: Uint8Array; error?: string }>,
       ) => {
-        if (e.data.progress !== undefined) deriving.value = e.data.progress;
-        else if (e.data.key) ok(e.data.key);
+        if (e.data.key && e.data.salt) ok({ key: e.data.key, salt: e.data.salt });
         else fail(new Error(e.data.error ?? "key derivation failed"));
       };
       worker.onerror = () => fail(new Error("key derivation failed"));
-      worker.postMessage({ passphrase, salt, kdf });
+      worker.postMessage({ passphrase });
     });
-    sealKey.value = { key: await importKey(raw), salt, kdf };
+    sealKey.value = { key, salt };
   } finally {
     worker.terminate();
-    deriving.value = null;
+    deriving.value = false;
   }
 }
 

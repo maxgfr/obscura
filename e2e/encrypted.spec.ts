@@ -22,7 +22,7 @@ test("sealed recordings: only the passphrase opens them, with the CLI", async ({
   await recordFor(page, 2500);
   const [f] = await storedRecordings(page);
   expect(f?.name).toMatch(/\.mp4\.obscura$/);
-  expect(text(f?.head ?? [], 0, 8)).toBe("OBSCURA1");
+  expect(text(f?.head ?? [], 0, 8)).toBe("OBSCURA2");
   // Nothing of the MP4 is readable in the sealed file.
   const bytes = await recordingBytes(page, f?.name as string);
   expect(bytes.includes(Buffer.from("ftyp"))).toBe(false);

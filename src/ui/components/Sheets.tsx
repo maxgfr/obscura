@@ -29,7 +29,7 @@ export function PassphraseSheet(props: {
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const busy = deriving.value !== null;
+  const busy = deriving.value;
   useEffect(() => {
     if (!props.open) {
       setA("");
@@ -61,8 +61,8 @@ export function PassphraseSheet(props: {
     >
       <form class="stack" onSubmit={submit}>
         <p class="small">
-          Recordings are sealed with AES-256-GCM under a key stretched from this passphrase
-          (Argon2id). It is kept in memory for this session only.{" "}
+          Recordings are sealed with XChaCha20-Poly1305 under a key stretched from this passphrase
+          (Argon2id). The key is kept in memory for this session only, the passphrase not at all.{" "}
           <strong>Without it, a sealed recording cannot be opened</strong> — there is no recovery.
         </p>
         <label class="field">
@@ -96,9 +96,7 @@ export function PassphraseSheet(props: {
           disabled={busy}
           data-testid="passphrase-submit"
         >
-          {busy
-            ? `Deriving key… ${Math.round((deriving.value ?? 0) * 100)}%`
-            : "Use this passphrase"}
+          {busy ? "Deriving key…" : "Use this passphrase"}
         </button>
         <p class="small muted">
           Open sealed files with the CLI: <code>obscura decrypt file.mp4.obscura</code>
