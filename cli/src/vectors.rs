@@ -6,7 +6,7 @@ use base64::Engine;
 use serde_json::Value;
 use std::io::Cursor;
 
-use crate::seal::{self, Header, KdfParams, Outcome};
+use crate::seal::{self, Header, Outcome};
 use crate::{kdf, scene};
 
 fn vectors() -> Value {
@@ -23,12 +23,7 @@ fn argon2id_key_matches_the_web_app() {
     let k = &v["kdf"];
     let salt: Vec<u8> =
         (0..16).map(|i| u8::from_str_radix(&k["salt"].as_str().unwrap()[2 * i..2 * i + 2], 16).unwrap()).collect();
-    let params = KdfParams {
-        m: k["m"].as_u64().unwrap() as u32,
-        t: k["t"].as_u64().unwrap() as u32,
-        p: k["p"].as_u64().unwrap() as u8,
-    };
-    let key = kdf::derive(k["passphrase"].as_str().unwrap().as_bytes(), &salt, params).unwrap();
+    let key = kdf::derive(k["passphrase"].as_str().unwrap().as_bytes(), &salt).unwrap();
     let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(hex, k["key"].as_str().unwrap());
 }

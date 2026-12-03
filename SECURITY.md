@@ -33,8 +33,8 @@ obscura is a recording studio that runs entirely in your browser. The goals:
   styles and workers from the site only, `base-uri` and `form-action` set to
   `'none'`, **Trusted Types required** for every script URL (workers, worklets,
   service worker), and no inline script or style. The build refuses any inline
-  code and any external URL. `'wasm-unsafe-eval'` is only there for the opt-in
-  RNNoise WebAssembly, never for JavaScript.
+  code and any external URL. `'wasm-unsafe-eval'` is only there for WebAssembly
+  (pqbox's cryptography and the opt-in RNNoise), never for JavaScript.
 - The studio page has **no network**: `connect-src 'self'`, and nothing in the
   code except live mode makes a request. The build tests check both. Live mode is a
   separate page whose policy only adds `https:` (WHIP) and `wss:` (room relays) connections.
@@ -44,10 +44,11 @@ obscura is a recording studio that runs entirely in your browser. The goals:
   `innerHTML`-like sinks.
 - Untrusted input is validated strictly: layouts read back from storage or a link
   are checked field by field (unknown fields refused, bounds enforced, decompression
-  capped), and the sealed header's costs are bounded before any key is derived.
+  capped), and the sealed header's version and sizes are checked before any key is derived.
+  The Argon2id costs are a constant of the format version, never read from a file.
 - Dependencies are pinned by lockfile (six runtime packages: Preact, Preact
-  Signals, Mediabunny, @noble/hashes, @noble/curves for room relays, RNNoise), and GitHub
-  Actions are pinned by commit SHA.
+  Signals, Mediabunny, pqbox for the cryptography, @noble/curves to sign room relay events,
+  RNNoise), and GitHub Actions are pinned by commit SHA.
 
 ## Recordings
 
@@ -58,11 +59,18 @@ obscura is a recording studio that runs entirely in your browser. The goals:
 - **Metadata.** MP4 creation and modification times are zeroed, file names carry
   only the local date and time, and no device, title or location is written.
 - **Encryption** ([FORMAT.md](FORMAT.md)): Argon2id (64 MiB, 3 passes) stretches
-  the passphrase in a worker. The key is imported into WebCrypto as non-extractable
-  and the raw bytes are wiped. Chunks are AES-256-GCM with the index, the
-  "last chunk" flag and the header bound in, so wrong keys, tampering, reordering
-  and truncation are all detected. The CLI implements the same format and is
-  tested against the same vectors.
+  the passphrase into a 256-bit key in a worker. Chunks are XChaCha20-Poly1305, each
+  with a fresh random 192-bit nonce, and with the header, a random per-file id, the
+  chunk index and the "last chunk" flag bound in, so wrong keys, tampering,
+  reordering, truncation and chunks moved between recordings are all detected. The
+  key stays in the page's memory as bytes for the session; the passphrase is not kept.
+  The CLI implements the same format and is tested against the same vectors.
+- **Where the cryptography comes from**: every primitive (Argon2id, XChaCha20-Poly1305,
+  HKDF-SHA-256, SHA-256, random keys) comes from [pqbox](https://github.com/maxgfr/pqbox),
+  which compiles RustCrypto crates to WebAssembly for the web app and is a regular crate
+  for the CLI. obscura implements none itself. The encryption is symmetric with 256-bit
+  keys, which is considered resistant to quantum computers. obscura makes no key exchange
+  of its own: room secrets travel in the links, and WebRTC's DTLS-SRTP is the browser's.
 
 ## Rooms
 
@@ -71,7 +79,7 @@ obscura is a recording studio that runs entirely in your browser. The goals:
   useless; a new room has new links.
 - The two secrets are generated in the host's page, kept in memory, and only ever leave it inside
   the links. From each secret come a topic (SHA-256) and a message key (HKDF-SHA256 to
-  AES-256-GCM, the topic bound in as associated data).
+  XChaCha20-Poly1305, the topic bound in as associated data), all from pqbox.
 - Messages carry a timestamp and are refused after two minutes, so an old message replayed by a
   relay is ignored. Guests always wait for the host's approval; codes pasted by hand count as
   approval.

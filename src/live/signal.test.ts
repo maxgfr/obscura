@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
-import { hexToBytes } from "@noble/hashes/utils.js";
+import { hexToBytes } from "@noble/curves/utils.js";
 import {
   b64url,
   channel,
@@ -47,14 +47,26 @@ describe("room signaling", () => {
     const ch = await channel(newSecret());
     const sealed = await seal(ch, msg());
     const raw = unb64url(sealed);
-    raw[20] = (raw[20] as number) ^ 1;
-    expect(await open(ch, b64url(raw))).toBeNull();
+    // pqbox header, nonce, ciphertext and tag: any flipped bit is refused.
+    for (const at of [0, 5, 20, 40, raw.length - 1]) {
+      const t = raw.slice();
+      t[at] = (t[at] as number) ^ 1;
+      expect(await open(ch, b64url(t))).toBeNull();
+    }
+    // The topic is bound in: the same key under another topic does not open it.
+    expect(await open({ ...ch, topic: "00".repeat(32) }, sealed)).toBeNull();
     expect(
       await open(ch, await seal(ch, msg({ ts: Math.floor(Date.now() / 1000) - 600 }))),
     ).toBeNull();
     expect(await open(ch, await seal(ch, msg({ from: "NOT VALID" })))).toBeNull();
     expect(await open(ch, await seal(ch, msg({ name: "x".repeat(41) })))).toBeNull();
     expect(await open(ch, "!!")).toBeNull();
+  });
+
+  test("messages are XChaCha20-Poly1305 through pqbox", async () => {
+    const raw = unb64url(await seal(await channel(newSecret()), msg()));
+    expect(new TextDecoder().decode(raw.subarray(0, 3))).toBe("PQB");
+    expect([raw[4], raw[5]]).toEqual([0x31, 0x01]);
   });
 
   test("relay events are valid Nostr events: ephemeral, tagged by topic, signed", () => {

@@ -1,12 +1,13 @@
 /**
  * Writes cli/tests/vectors.json: sealed files and a studio link made by the
- * web app's code, which the Rust CLI must open byte for byte (cli/src/vectors.rs),
+ * web app's code (chunk nonces are random, so the sealed bytes change on every run), which the Rust CLI must open byte for byte (cli/src/vectors.rs),
  * and which src/crypto/vectors.test.ts re-checks on the TypeScript side.
  * Run with `bun run vectors` after changing the format; commit the output.
  */
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { deriveKeyBytes, importKey } from "../src/crypto/kdf";
+import { CHUNK_OVERHEAD } from "../src/crypto/format";
+import { deriveKeyBytes } from "../src/crypto/kdf";
 import { concat, Sealer } from "../src/crypto/stream";
 import { encodeLink, newLayer, type StudioDoc } from "../src/studio/scene";
 
@@ -28,13 +29,11 @@ function bytes(n: number, seed: number): Uint8Array {
 
 export async function makeVectors() {
   const passphrase = "correct horse battery staple";
-  const kdf = { m: 256, t: 2, p: 1 };
   const salt = bytes(16, 1);
-  const raw = await deriveKeyBytes(passphrase, salt, kdf);
-  const keyHex = hex(raw);
-  const key = await importKey(raw);
+  const key = deriveKeyBytes(passphrase, salt);
+  const keyHex = hex(key);
   const plaintext = bytes(3000, 2);
-  const header = { kdf, salt, noncePrefix: bytes(7, 3), chunkLog2: 10, mime: "video/mp4" };
+  const header = { salt, fileId: bytes(16, 3), chunkLog2: 10, mime: "video/mp4" };
   const parts: Uint8Array[] = [];
   const s = await Sealer.create(key, header, async (b) => {
     parts.push(b);
@@ -63,13 +62,14 @@ export async function makeVectors() {
   };
 
   return {
-    kdf: { passphrase, salt: hex(salt), ...kdf, key: keyHex },
+    // The costs are the format's (KDF_COSTS), not part of the vector.
+    kdf: { passphrase, salt: hex(salt), key: keyHex },
     sealed: {
       passphrase,
       file: b64(sealed),
       plaintext: b64(plaintext),
       // Cut after two whole chunks: a crash; --partial recovers 2048 bytes.
-      truncated: b64(sealed.subarray(0, headerLen + 2 * (1024 + 16))),
+      truncated: b64(sealed.subarray(0, headerLen + 2 * (1024 + CHUNK_OVERHEAD))),
       truncated_plaintext: b64(plaintext.subarray(0, 2048)),
     },
     link: { fragment: await encodeLink(doc), doc },

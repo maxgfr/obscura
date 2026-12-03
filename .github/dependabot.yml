@@ -1,0 +1,34 @@
+# Updates are checked daily, but a new version is only proposed once it has
+# been out for three days. The web app is managed by Bun (bun.lock), the CLI
+# by Cargo (cli/Cargo.lock).
+version: 2
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 3
+    groups:
+      web:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "cargo"
+    directory: "/cli"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 3
+    groups:
+      cli:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]

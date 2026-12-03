@@ -2,16 +2,16 @@
  * Signaling for rooms, with no server of our own: peers find each other
  * through public Nostr relays. Each message is an ephemeral event (relays
  * pass it on and keep nothing), tagged with a topic hashed from the link's
- * secret and sealed with AES-256-GCM under a key derived from that same
- * secret. A relay sees random one-time keys, an opaque topic, timing and
+ * secret and sealed with XChaCha20-Poly1305 (pqbox) under a key derived from
+ * that same secret. A relay sees random one-time keys, an opaque topic, timing and
  * the IP addresses that connect to it, never what the messages say.
  * Audio and video then flow peer to peer, never through a relay.
  *
  * Only live.html can open these connections (its CSP allows wss:).
  */
 import { schnorr } from "@noble/curves/secp256k1.js";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex, hexToBytes } from "@noble/curves/utils.js";
+import { decrypt, encrypt, generateKey, hkdfSha256, sha256 } from "pqbox";
 
 export const RELAYS = [
   "wss://nos.lol",
@@ -57,33 +57,23 @@ export function unb64url(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
+/** A fresh 32-byte room secret (pqbox's key generator, the platform CSPRNG). */
 export function newSecret(): Uint8Array<ArrayBuffer> {
-  return crypto.getRandomValues(new Uint8Array(32));
+  return new Uint8Array(generateKey());
 }
 
 export interface Channel {
   /** What relays filter on: a hash of the secret, useless without it. */
   topic: string;
-  key: CryptoKey;
+  /** The message key, 32 bytes. */
+  key: Uint8Array;
 }
 
-/** One link secret → its relay topic and its message key (HKDF, separate labels). */
+/** One link secret → its relay topic and its message key (SHA-256 and HKDF, separate labels). */
 export async function channel(secret: Uint8Array<ArrayBuffer>): Promise<Channel> {
   if (secret.length !== 32) throw new Error("bad room secret");
-  const topic = bytesToHex(sha256(concat(enc.encode("obscura/room/topic/v1\0"), secret)));
-  const base = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
-  const key = await crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(0),
-      info: enc.encode("obscura/room/key/v1"),
-    },
-    base,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
+  const topic = bytesToHex(sha256(concat(enc.encode("obscura/v2/room-topic\0"), secret)));
+  const key = hkdfSha256(secret, { info: enc.encode("obscura/v2/room-key"), length: 32 });
   return { topic, key };
 }
 
@@ -108,15 +98,13 @@ export interface Message {
   ts: number;
 }
 
+/** XChaCha20-Poly1305 (pqbox AEAD, random nonce), the topic bound in as associated data. */
 export async function seal(ch: Channel, msg: Message): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: enc.encode(ch.topic) },
-    ch.key,
-    enc.encode(JSON.stringify(msg)),
-  );
-  return b64url(concat(iv, new Uint8Array(ct)));
+  return b64url(encrypt(ch.key, enc.encode(JSON.stringify(msg)), { aad: enc.encode(ch.topic) }));
 }
+
+/** pqbox AEAD overhead: 6-byte header, 24-byte nonce, 16-byte tag. */
+const SEAL_OVERHEAD = 46;
 
 /** Opens a sealed message; null when it is not for this channel, malformed or stale. */
 export async function open(
@@ -126,12 +114,8 @@ export async function open(
 ): Promise<Message | null> {
   try {
     const raw = unb64url(text);
-    if (raw.length < 12 + 16 || raw.length > 64_000) return null;
-    const pt = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: raw.subarray(0, 12), additionalData: enc.encode(ch.topic) },
-      ch.key,
-      raw.subarray(12),
-    );
+    if (raw.length < SEAL_OVERHEAD || raw.length > 64_000) return null;
+    const pt = decrypt(ch.key, raw, { aad: enc.encode(ch.topic) });
     const m = JSON.parse(dec.decode(pt)) as Partial<Message>;
     if (m.t !== "offer" && m.t !== "answer") return null;
     if (typeof m.from !== "string" || !/^[a-z0-9]{8,32}$/.test(m.from)) return null;
@@ -264,7 +248,7 @@ export class Relays {
     if (this.seen.size > 2000) this.seen.clear();
     const topic = ev.tags?.find((t) => t[0] === "x")?.[1];
     const fn = topic ? this.topics.get(topic) : undefined;
-    // Authenticity comes from the sealed content (AES-GCM under the room key), not the
+    // Authenticity comes from the sealed content (AEAD under the room key), not the
     // relay signature, so the signature is not checked here.
     fn?.(ev.content);
   }

@@ -29,7 +29,7 @@ The [`obscura` CLI](#cli) opens encrypted recordings and repairs interrupted one
 | Look | Position, size, crop, opacity, rounded corners or a circle (camera bubble), mirror, chroma key. |
 | Audio | Per-source volume, mute, meters, headphone monitoring; browser or strong (RNNoise, on-device) noise reduction for microphones. |
 | Recording | MP4 or WebM, standard or high quality, pause/resume, timer and size on disk, a floating mini control window (Chromium), the screen kept awake. |
-| Encryption | Optional: recordings are sealed with AES-256-GCM under a key stretched from a passphrase (Argon2id). The passphrase lives in memory for the session only. |
+| Encryption | Optional: recordings are sealed with XChaCha20-Poly1305 under a 256-bit key stretched from a passphrase with Argon2id, all through [pqbox](https://github.com/maxgfr/pqbox). The key lives in memory for the session only; the passphrase is not kept. |
 | Layouts | Saved in the browser. **Share layout** gives a link that carries the scenes in its `#fragment`. It never reaches a server and holds no capture, device or image. |
 | Live with friends | On [`live.html`](https://maxgfr.github.io/obscura/live.html), **Open a room** gives two links. Friends with the **guest link** join with their camera and microphone: once you let them in, they appear on screen and the scene splits into tiles (they hear everyone but themselves). Anyone with the **viewer link** watches the program live. Up to 3 guests and 8 viewers, peer to peer. |
 | Live to a platform | Also on `live.html`: stream the program over **WHIP** (WebRTC ingest) to a URL you give. `live.html` is the only page allowed to use the network. |
@@ -48,8 +48,8 @@ The site is static, so there is nothing of ours for browsers to meet on. Instead
 1. **Finding each other.** The friend's page and yours exchange connection details through a
    few public [Nostr](https://nostr.com) relays, as short-lived messages that relays do not
    store. Each link carries a random secret in its `#fragment` (never sent to any server): the
-   relays only see an opaque topic derived from it and messages sealed with AES-256-GCM under a
-   key derived from it.
+   relays only see an opaque topic derived from it and messages sealed with XChaCha20-Poly1305
+   under a key derived from it.
 2. **Media.** Video and audio then go directly between browsers (WebRTC, encrypted with
    DTLS-SRTP), never through a relay. A public STUN server tells each browser its public address.
 3. **When relays are blocked**, the friend's page offers **codes** to copy by hand: they send you
@@ -119,15 +119,16 @@ src/
   audio/     the mixer (Web Audio) and its tap for the encoder
   capture/   screen, camera, microphone
   record/    encoder (Mediabunny), OPFS storage, crash recovery, MP4 metadata scrub
-  crypto/    the sealed format: Argon2id, chunked AES-256-GCM
+  crypto/    the sealed format: Argon2id, chunked XChaCha20-Poly1305 (pqbox)
   live/      WHIP, rooms and their relay signaling (live.html only)
   workers/   OPFS writer, key derivation, render clock, audio tap
   ui/        Preact components
 cli/         the Rust CLI (same format, same layout rules)
 ```
 
-The first screen's JavaScript is about 37 KB gzip, with a 60 KB budget enforced in CI. The
-encoder loads on the first recording and is precached for offline use. The build refuses
+The first screen's JavaScript is about 40 KB gzip, with a 60 KB budget enforced in CI. The
+encoder loads on the first recording, the cryptography (pqbox, WebAssembly) when a passphrase
+is set or a room is opened, and both are precached for offline use. The build refuses
 inline scripts and styles and any external URL. Each page gets a strict Content Security
 Policy with Trusted Types. On the studio page `connect-src` is `'self'` and nothing else.
 

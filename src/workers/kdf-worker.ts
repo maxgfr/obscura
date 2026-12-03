@@ -1,19 +1,22 @@
-/** Argon2id off the main thread, so the studio keeps rendering while a passphrase is stretched. */
+/**
+ * Argon2id off the main thread, so the studio keeps rendering while a
+ * passphrase is stretched. Draws the session's salt too, so pqbox is only
+ * loaded here, never in the studio's first screen.
+ */
+import { passwordGenerateSalt } from "pqbox";
 import { deriveKeyBytes } from "../crypto/kdf";
 
 interface Req {
   passphrase: string;
-  salt: Uint8Array;
-  kdf: { m: number; t: number; p: number };
 }
 
-self.onmessage = async (e: MessageEvent<Req>) => {
+self.onmessage = (e: MessageEvent<Req>) => {
   const post = (m: unknown, t: Transferable[] = []) =>
     (self as unknown as Worker).postMessage(m, t);
   try {
-    const { passphrase, salt, kdf } = e.data;
-    const key = await deriveKeyBytes(passphrase, salt, kdf, (p) => post({ progress: p }));
-    post({ key }, [key.buffer]);
+    const salt = passwordGenerateSalt();
+    const key = deriveKeyBytes(e.data.passphrase, salt);
+    post({ key, salt }, [key.buffer, salt.buffer]);
   } catch (err) {
     post({ error: err instanceof Error ? err.message : String(err) });
   }
