@@ -21,7 +21,7 @@
     "@preact/signals": "2.11.2",
     "@sapphi-red/web-noise-suppressor": "0.4.1",
     "mediabunny": "1.62.0",
-    "pqbox": "^1.1.0",
+    "pqbox": "^1.2.0",
     "preact": "10.29.8"
   },
   "devDependencies": {
