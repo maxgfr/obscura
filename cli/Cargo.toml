@@ -18,7 +18,9 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 getrandom = { version = "0.4", features = ["sys_rng"] }
-pqbox = "1.1"
+# Argon2id, XChaCha20-Poly1305 and SHA-256 only: no post-quantum suite is compiled (1.2 for the
+# cargo features).
+pqbox = { version = "1.2", default-features = false, features = ["password"] }
 rand_core = "0.10"
 rpassword = "7"
 serde = { version = "1", features = ["derive"] }
