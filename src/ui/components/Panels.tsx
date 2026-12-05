@@ -1,5 +1,5 @@
 /** Scenes and layers of the active scene. */
-import type { JSX } from "preact";
+import type { JSX, TargetedEvent } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { canCaptureScreen } from "../../capture/capture";
 import { storeImage } from "../../studio/assets";
@@ -137,7 +137,7 @@ export function LayersPanel(): JSX.Element {
       await engine?.open(layer);
   };
 
-  const onFile = async (e: JSX.TargetedEvent<HTMLInputElement>) => {
+  const onFile = async (e: TargetedEvent<HTMLInputElement>) => {
     const f = e.currentTarget.files?.[0];
     e.currentTarget.value = "";
     if (!f) return;

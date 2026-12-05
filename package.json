@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@noble/curves": "2.4.0",
-    "@preact/signals": "2.11.2",
+    "@preact/signals": "2.11.4",
     "@sapphi-red/web-noise-suppressor": "0.4.1",
     "mediabunny": "1.62.0",
     "pqbox": "^1.2.0",
