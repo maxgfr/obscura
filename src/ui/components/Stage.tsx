@@ -3,7 +3,7 @@
  * what must never be recorded — selection handles, guides, and prompts
  * for captures that are not open yet.
  */
-import type { JSX } from "preact";
+import type { JSX, TargetedPointerEvent } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { capturable, captureErrors, captures, engine } from "../../studio/engine";
 import type { Layer, Rect } from "../../studio/scene";
@@ -135,7 +135,7 @@ export function Stage(props: { canvas: HTMLCanvasElement | null }): JSX.Element 
     overlay.current?.setPointerCapture(e.pointerId);
   };
 
-  const onDown = (e: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+  const onDown = (e: TargetedPointerEvent<HTMLDivElement>) => {
     if (e.target !== overlay.current && !(e.target as HTMLElement).dataset.hit) return;
     const p = toFrac(e as unknown as PointerEvent);
     const l = hit(scene.layers, p.x, p.y);
@@ -146,7 +146,7 @@ export function Stage(props: { canvas: HTMLCanvasElement | null }): JSX.Element 
     start(e as unknown as PointerEvent, l, "move");
   };
 
-  const onMove = (e: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+  const onMove = (e: TargetedPointerEvent<HTMLDivElement>) => {
     const g = drag.current;
     if (!g || g.pointer !== e.pointerId) return;
     const p = toFrac(e as unknown as PointerEvent);
@@ -163,7 +163,7 @@ export function Stage(props: { canvas: HTMLCanvasElement | null }): JSX.Element 
     setLayer(g.id, { rect: next });
   };
 
-  const onUp = (e: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+  const onUp = (e: TargetedPointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointer === e.pointerId) drag.current = null;
   };
 
