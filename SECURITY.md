@@ -17,15 +17,15 @@ obscura is a recording studio that runs entirely in your browser. The goals:
 
 ## Who sees what
 
-| | Sees |
-|---|---|
-| GitHub Pages | That the static files were downloaded (like any website). Never a capture, a recording or a layout: a shared layout lives in the link's `#fragment`, which browsers never send. |
-| The recording page | Only what you choose to capture. Its policy forbids any connection (`connect-src 'self'`), so it could not upload even if it tried. |
-| The live page (`live.html`) | Only when you go live: the WHIP endpoint **you** enter receives the program (video and mixed audio) and your token. Nothing else. |
+|                                   | Sees                                                                                                                                                                                                                                                                        |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub Pages                      | That the static files were downloaded (like any website). Never a capture, a recording or a layout: a shared layout lives in the link's `#fragment`, which browsers never send.                                                                                             |
+| The recording page                | Only what you choose to capture. Its policy forbids any connection (`connect-src 'self'`), so it could not upload even if it tried.                                                                                                                                         |
+| The live page (`live.html`)       | Only when you go live: the WHIP endpoint **you** enter receives the program (video and mixed audio) and your token. Nothing else.                                                                                                                                           |
 | Room relays (public Nostr relays) | Only while a room is open or a friend is joining: the IP addresses that connect, a random one-time key per page, an opaque topic and the timing and size of sealed messages. Not the links' secrets, names, addresses inside the connection details, or any audio or video. |
-| STUN (Google, Cloudflare) | While connecting to a friend: your public IP address, like any video call. |
-| Your friends | Guests and viewers see the program you send them, and each peer sees the other's IP address (WebRTC is peer to peer). Guests send their camera and microphone to you only. |
-| This browser's storage | Recordings (sealed if you chose to) in the site's private file system; layouts and preferences in `localStorage`. Never a passphrase, a token, a device id or a device name. |
+| STUN (Google, Cloudflare)         | While connecting to a friend: your public IP address, like any video call.                                                                                                                                                                                                  |
+| Your friends                      | Guests and viewers see the program you send them, and each peer sees the other's IP address (WebRTC is peer to peer). Guests send their camera and microphone to you only.                                                                                                  |
+| This browser's storage            | Recordings (sealed if you chose to) in the site's private file system; layouts and preferences in `localStorage`. Never a passphrase, a token, a device id or a device name.                                                                                                |
 
 ## Browser hardening
 

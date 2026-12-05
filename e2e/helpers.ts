@@ -79,6 +79,25 @@ export interface StoredFile {
   head: number[];
 }
 
+/** How many `moof` boxes (MP4 fragments) the first unsealed recording holds so far. */
+export async function writtenFragments(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const app = await root.getDirectoryHandle("obscura", { create: true });
+    const dir = await app.getDirectoryHandle("recordings", { create: true });
+    for await (const [, h] of dir as unknown as AsyncIterable<[string, FileSystemFileHandle]>) {
+      if (h.kind !== "file") continue;
+      const b = new Uint8Array(await (await h.getFile()).arrayBuffer());
+      let n = 0;
+      for (let i = 0; i + 4 <= b.length; i++) {
+        if (b[i] === 0x6d && b[i + 1] === 0x6f && b[i + 2] === 0x6f && b[i + 3] === 0x66) n++;
+      }
+      return n;
+    }
+    return 0;
+  });
+}
+
 /** The recordings folder (obscura/recordings) in the origin-private file system. */
 export async function storedRecordings(page: Page): Promise<StoredFile[]> {
   return page.evaluate(async () => {
