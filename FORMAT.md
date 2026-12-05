@@ -10,14 +10,14 @@ web app, the `pqbox` crate in the CLI.
 
 All integers are big-endian.
 
-| Offset | Size | Field |
-|---|---|---|
-| 0 | 8 | magic `OBSCURA2`: `OBSCURA` then the format version as an ASCII digit |
-| 8 | 16 | Argon2id salt (random, per studio session) |
-| 24 | 16 | file id (random, per file) |
-| 40 | 1 | `chunk_log2`: plaintext chunk size is 2^chunk_log2 bytes (10 … 24; 16 by default) |
-| 41 | 2 | `mime_len` (≤ 255) |
-| 43 | mime_len | MIME type of the plaintext, UTF-8 (`video/mp4`, `video/webm`) |
+| Offset | Size     | Field                                                                             |
+| ------ | -------- | --------------------------------------------------------------------------------- |
+| 0      | 8        | magic `OBSCURA2`: `OBSCURA` then the format version as an ASCII digit             |
+| 8      | 16       | Argon2id salt (random, per studio session)                                        |
+| 24     | 16       | file id (random, per file)                                                        |
+| 40     | 1        | `chunk_log2`: plaintext chunk size is 2^chunk_log2 bytes (10 … 24; 16 by default) |
+| 41     | 2        | `mime_len` (≤ 255)                                                                |
+| 43     | mime_len | MIME type of the plaintext, UTF-8 (`video/mp4`, `video/webm`)                     |
 
 Readers refuse any other format version before deriving anything, including `OBSCURA1`
 (AES-256-GCM, from development builds that had no users), and reject values outside these
