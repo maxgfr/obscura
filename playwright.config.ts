@@ -40,7 +40,7 @@ export default defineConfig({
       // Studio basics and recording on Safari's engine (WebCodecs, OPFS, WebGL 2).
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
-      testMatch: /(studio|layout)\.spec\.ts/,
+      testMatch: /(studio|layout|media-webkit)\.spec\.ts/,
     },
     {
       name: "mobile-chrome",

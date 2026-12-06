@@ -6,11 +6,14 @@
  * a code to send the host by hand, and the host's answer a code to paste.
  */
 import { signal } from "@preact/signals";
+import { protectMedia, supportsMediaCrypto } from "./media-transform";
+import { createJoinKey, openAnswer } from "./pairing";
 import type { Role } from "./room-state";
 import {
   type Channel,
   channel,
   iceServers,
+  type Message,
   manualCode,
   open,
   peerId,
@@ -33,14 +36,18 @@ export const joinState = signal<JoinState>({ kind: "idle" });
 /** The offer as a code, for when the relays do not get through. */
 export const joinCode = signal<string | null>(null);
 
-/** Reads #join=… (guest) or #watch=… (viewer). */
+/** Reads #join4=… (guest) or #watch4=… (viewer). */
 export function readJoinLink(
   hash = location.hash,
-): { role: Role; secret: Uint8Array<ArrayBuffer> } | null {
-  const m = /^#(join|watch)=([A-Za-z0-9_-]{43})$/.exec(hash);
+): { role: Role; secret: Uint8Array<ArrayBuffer>; fingerprint: string } | null {
+  const m = /^#(join4|watch4)=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(hash);
   if (!m) return null;
   try {
-    return { role: m[1] === "join" ? "guest" : "viewer", secret: unb64url(m[2] as string) };
+    return {
+      role: m[1] === "join4" ? "guest" : "viewer",
+      secret: unb64url(m[2] as string),
+      fingerprint: m[3] as string,
+    };
   } catch {
     return null;
   }
@@ -49,6 +56,12 @@ export function readJoinLink(
 const REPEAT_MS = 3000;
 
 let pc: RTCPeerConnection | null = null;
+let cryptoWorker: Worker | null = null;
+let joinerId = "";
+let joinerSecret: Uint8Array | null = null;
+let joinerOffer: Message | null = null;
+let hostFingerprint = "";
+let answering = false;
 let relays: Relays | null = null;
 let ch: Channel | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -59,12 +72,21 @@ window.addEventListener("pagehide", () => leave(false));
 export async function join(opts: {
   role: Role;
   secret: Uint8Array<ArrayBuffer>;
+  fingerprint: string;
   name: string;
   /** The guest's camera and microphone (none for a viewer). */
   media: MediaStream | null;
 }): Promise<void> {
   leave(false);
+  if (!supportsMediaCrypto()) {
+    end("Update your browser to use encrypted live rooms.");
+    return;
+  }
   const me = peerId();
+  joinerId = me;
+  hostFingerprint = opts.fingerprint;
+  const joinKey = createJoinKey();
+  joinerSecret = joinKey.secret;
   ch = await channel(opts.secret);
   const peer = new RTCPeerConnection({ iceServers: iceServers(), bundlePolicy: "max-bundle" });
   pc = peer;
@@ -106,12 +128,15 @@ export async function join(opts: {
   await waitForIce(peer);
   const sdp = peer.localDescription?.sdp;
   if (!sdp || pc !== peer) return;
-  const msg = {
-    t: "offer" as const,
+  const msg: Message = {
+    t: "offer",
     from: me,
     sdp,
+    kemPublic: joinKey.publicText,
+    ts: Math.floor(Date.now() / 1000),
     ...(send && opts.name.trim() ? { name: opts.name.trim().slice(0, 40) } : {}),
   };
+  joinerOffer = msg;
   const sealedNow = () => seal(ch as Channel, { ...msg, ts: Math.floor(Date.now() / 1000) });
   joinCode.value = manualCode(send ? "g" : "w", await sealedNow());
 
@@ -128,7 +153,7 @@ export async function join(opts: {
   const c = ch;
   r.subscribe(c.topic, (content) => {
     void open(c, content).then((m) => {
-      if (m && m.t === "answer" && m.to === me) void onAnswer(m.sdp);
+      if (m && m.t === "answer" && m.to === me) void onAnswer(m);
     });
   });
   const ask = async () => {
@@ -141,14 +166,40 @@ export async function join(opts: {
   timer = setInterval(() => void ask(), REPEAT_MS);
 }
 
-async function onAnswer(sdp: string): Promise<void> {
+async function onAnswer(message: Message): Promise<boolean> {
   const peer = pc;
-  if (peer?.signalingState !== "have-local-offer") return;
+  if (
+    answering ||
+    peer?.signalingState !== "have-local-offer" ||
+    !ch ||
+    !joinerSecret ||
+    !joinerOffer ||
+    !message.mediaSession ||
+    message.to !== joinerId
+  )
+    return false;
+  let root: Uint8Array;
+  try {
+    root = openAnswer(joinerSecret, hostFingerprint, ch.topic, joinerOffer, message);
+  } catch {
+    return false;
+  }
+  answering = true;
   joinState.value = { kind: "connecting" };
   try {
-    await peer.setRemoteDescription({ type: "answer", sdp });
+    cryptoWorker = protectMedia(peer, root, joinerId, message.mediaSession, false, () => {
+      if (pc === peer) end("Encrypted media failed.");
+    });
+    joinerSecret.fill(0);
+    joinerSecret = null;
+    await peer.setRemoteDescription({ type: "answer", sdp: message.sdp });
+    return true;
   } catch {
     end("The host's answer did not fit this offer. Reload the page to try again.");
+    return false;
+  } finally {
+    root.fill(0);
+    answering = false;
   }
 }
 
@@ -159,7 +210,8 @@ export async function pasteAnswer(code: string): Promise<void> {
   if (!ch) throw new Error("Join first.");
   const m = await open(ch, c.sealed);
   if (m?.t !== "answer") throw new Error("This code is not for this room, or it is too old.");
-  await onAnswer(m.sdp);
+  if (m.to !== joinerId) throw new Error("This answer is for another connection.");
+  if (!(await onAnswer(m))) throw new Error("This answer could not be authenticated.");
 }
 
 function stopAsking(): void {
@@ -178,7 +230,16 @@ export function leave(reset = true): void {
   stopAsking();
   pc?.close();
   pc = null;
+  cryptoWorker?.terminate();
+  cryptoWorker = null;
+  ch?.key.fill(0);
   ch = null;
+  joinerId = "";
+  joinerSecret?.fill(0);
+  joinerSecret = null;
+  joinerOffer = null;
+  hostFingerprint = "";
+  answering = false;
   joinCode.value = null;
   if (reset) joinState.value = { kind: "idle" };
 }

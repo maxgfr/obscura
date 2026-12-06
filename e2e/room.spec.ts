@@ -40,8 +40,8 @@ test("live with friends: a guest joins on screen, a viewer watches, through the 
   await expect(page.getByTestId("room-panel")).toContainText("1/1 relays");
   const guestLink = await page.getByTestId("guest-link").inputValue();
   const viewerLink = await page.getByTestId("viewer-link").inputValue();
-  expect(guestLink).toMatch(/\/live\.html\?relay=.*#join=[A-Za-z0-9_-]{43}$/);
-  expect(viewerLink).toMatch(/#watch=[A-Za-z0-9_-]{43}$/);
+  expect(guestLink).toMatch(/\/live\.html\?relay=.*#join4=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+  expect(viewerLink).toMatch(/#watch4=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
 
   // The guest waits until the host lets them in.
   const guest = await friend(browser, guestLink);

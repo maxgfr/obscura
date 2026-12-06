@@ -97,6 +97,7 @@ export function RoomPanel(): JSX.Element {
   const [turnUrl, setTurnUrl] = useState("");
   const [turnUser, setTurnUser] = useState("");
   const [turnPass, setTurnPass] = useState("");
+  const [roomError, setRoomError] = useState("");
   const guests = list.filter((p) => p.role === "guest");
   const viewers = list.filter((p) => p.role === "viewer");
 
@@ -107,7 +108,12 @@ export function RoomPanel(): JSX.Element {
     const turn = /^turns?:/.test(turnUrl.trim())
       ? { urls: turnUrl.trim(), username: turnUser, credential: turnPass }
       : null;
-    void load().then((m) => m.startRoom(en, turn));
+    setRoomError("");
+    void load()
+      .then((m) => m.startRoom(en, turn))
+      .catch((e: unknown) =>
+        setRoomError(e instanceof Error ? e.message : "Unable to open protected room."),
+      );
   };
 
   return (
@@ -122,6 +128,7 @@ export function RoomPanel(): JSX.Element {
       </header>
       {state.kind !== "on" ? (
         <div class="stack">
+          {roomError && <p role="alert">{roomError}</p>}
           <p class="small muted">
             Friends with the guest link appear on screen next to you; anyone with the viewer link
             watches. Video goes peer to peer; the links' keys never leave this page.

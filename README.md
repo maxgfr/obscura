@@ -50,8 +50,12 @@ The site is static, so there is nothing of ours for browsers to meet on. Instead
    store. Each link carries a random secret in its `#fragment` (never sent to any server): the
    relays only see an opaque topic derived from it and messages sealed with XChaCha20-Poly1305
    under a key derived from it.
-2. **Media.** Video and audio then go directly between browsers (WebRTC, encrypted with
-   DTLS-SRTP), never through a relay. A public STUN server tells each browser its public address.
+2. **Media.** In private rooms, encoded video and audio are protected by PQBox
+   XChaCha20-Poly1305 under independent 256-bit media keys, established with ML-KEM-1024
+   and P-384 (PQBox hybrid). The link pins the host's composite PQ signature key.
+   WebRTC transports these already protected frames (DTLS-SRTP is an additional layer).
+   New links require encoded transforms; update older browsers and recreate old live links.
+   There is no unencrypted fallback. A public STUN server tells each browser its public address.
 3. **When relays are blocked**, the friend's page offers **codes** to copy by hand: they send you
    theirs, you paste it under **Add someone by code** and send back the answer.
 

@@ -72,8 +72,8 @@ export interface Channel {
 /** One link secret → its relay topic and its message key (SHA-256 and HKDF, separate labels). */
 export async function channel(secret: Uint8Array<ArrayBuffer>): Promise<Channel> {
   if (secret.length !== 32) throw new Error("bad room secret");
-  const topic = bytesToHex(sha256(concat(enc.encode("obscura/v2/room-topic\0"), secret)));
-  const key = hkdfSha256(secret, { info: enc.encode("obscura/v2/room-key"), length: 32 });
+  const topic = bytesToHex(sha256(concat(enc.encode("obscura/v4/room-topic\0"), secret)));
+  const key = hkdfSha256(secret, { info: enc.encode("obscura/v4/room-key"), length: 32 });
   return { topic, key };
 }
 
@@ -92,6 +92,12 @@ export interface Message {
   /** The recipient, for answers. */
   to?: string;
   sdp: string;
+  /** Fresh host nonce, required in a protected-session answer. */
+  mediaSession?: string;
+  kemPublic?: string;
+  mediaBox?: string;
+  hostPublic?: string;
+  hostSignature?: string;
   /** A guest's display name (at most 40 characters). */
   name?: string;
   /** Unix seconds. */
@@ -120,6 +126,18 @@ export async function open(
     if (m.t !== "offer" && m.t !== "answer") return null;
     if (typeof m.from !== "string" || !/^[a-z0-9]{8,32}$/.test(m.from)) return null;
     if (m.to !== undefined && (typeof m.to !== "string" || !/^[a-z0-9]{8,32}$/.test(m.to)))
+      return null;
+    const field = (value: unknown, length: number) =>
+      typeof value === "string" && value.length === length && /^[A-Za-z0-9_-]+$/.test(value);
+    if (m.t === "offer" && !field(m.kemPublic, 2228)) return null;
+    if (
+      m.t === "answer" &&
+      (typeof m.mediaSession !== "string" ||
+        !/^[0-9a-f]{32}$/.test(m.mediaSession) ||
+        !field(m.mediaBox, 2324) ||
+        !field(m.hostPublic, 3594) ||
+        !field(m.hostSignature, 6306))
+    )
       return null;
     if (typeof m.sdp !== "string" || m.sdp.length > 32_000) return null;
     if (m.name !== undefined && (typeof m.name !== "string" || m.name.length > 40)) return null;
@@ -290,8 +308,7 @@ export function readManualCode(code: string): { role: "g" | "w" | "a"; sealed: s
 }
 
 export function peerId(): string {
-  const b = crypto.getRandomValues(new Uint8Array(12));
-  return Array.from(b, (x) => (x % 36).toString(36)).join("");
+  return bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
 }
 
 export const ICE_SERVERS: RTCIceServer[] = [
