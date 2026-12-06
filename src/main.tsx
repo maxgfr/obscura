@@ -7,7 +7,8 @@ if (!frameBust()) {
   const root = document.getElementById("app");
   // A room link (#join=… or #watch=…) opens the friend's page, loaded on demand.
   const joining =
-    document.documentElement.dataset.mode === "live" && /^#(join3?|watch3?)=/.test(location.hash);
+    document.documentElement.dataset.mode === "live" &&
+    /^#(join[34]?|watch[34]?)=/.test(location.hash);
   if (root && joining) void import("./ui/JoinApp").then((m) => render(<m.JoinApp />, root));
   else if (root) render(<App />, root);
   registerServiceWorker();

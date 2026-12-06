@@ -10,6 +10,7 @@
 
 import type { Engine } from "../studio/engine";
 import { protectMedia, supportsMediaCrypto } from "./media-transform";
+import { createHostIdentity, createMediaBox, type HostIdentity, signAnswer } from "./pairing";
 import { MAX_GUESTS, MAX_VIEWERS, type Peer, peers, type Role, room } from "./room-state";
 import {
   b64url,
@@ -36,12 +37,14 @@ interface Session {
   source: string | null;
   worker: Worker | null;
   mediaSession: string;
+  mediaBox: string | null;
 }
 
 let relays: Relays | null = null;
 let guestCh: Channel | null = null;
 let viewerCh: Channel | null = null;
 let host: Engine | null = null;
+let identity: HostIdentity | null = null;
 let turn: RTCIceServer | null = null;
 const sessions = new Map<string, Session>();
 
@@ -50,13 +53,13 @@ function publish(): void {
 }
 
 /** Builds a join link for this page, keeping a local test relay when there is one. */
-export function joinLink(role: Role, secret: Uint8Array): string {
+export function joinLink(role: Role, secret: Uint8Array, fingerprint: string): string {
   const u = new URL("live.html", location.href);
   u.search = "";
   if (isLocalHost())
     for (const r of new URLSearchParams(location.search).getAll("relay"))
       u.searchParams.append("relay", r);
-  u.hash = `${role === "guest" ? "join3" : "watch3"}=${b64url(secret)}`;
+  u.hash = `${role === "guest" ? "join4" : "watch4"}=${b64url(secret)}.${fingerprint}`;
   return u.href;
 }
 
@@ -68,14 +71,15 @@ export async function startRoom(
   if (!supportsMediaCrypto()) throw new Error("Update your browser to use encrypted live rooms.");
   room.value = { kind: "starting" };
   host = engine;
+  identity = createHostIdentity();
   turn = turnServer;
   const gs = newSecret();
   const vs = newSecret();
   [guestCh, viewerCh] = await Promise.all([channel(gs), channel(vs)]);
   const r = new Relays();
   relays = r;
-  const guestLink = joinLink("guest", gs);
-  const viewerLink = joinLink("viewer", vs);
+  const guestLink = joinLink("guest", gs, identity.fingerprint);
+  const viewerLink = joinLink("viewer", vs, identity.fingerprint);
   gs.fill(0);
   vs.fill(0);
   const show = (relaysUp: number, total: number) => {
@@ -96,11 +100,11 @@ export function stopRoom(): void {
   relays?.close();
   relays = null;
   guestCh?.key.fill(0);
-  guestCh?.mediaKey.fill(0);
   viewerCh?.key.fill(0);
-  viewerCh?.mediaKey.fill(0);
   guestCh = viewerCh = null;
   host = null;
+  identity?.secret.fill(0);
+  identity = null;
   turn = null;
   room.value = { kind: "off" };
 }
@@ -126,6 +130,7 @@ function onOffer(m: Message, role: Role, manual: boolean): Promise<string | null
     pc: null,
     source: null,
     worker: null,
+    mediaBox: null,
     mediaSession: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
       b.toString(16).padStart(2, "0"),
     ).join(""),
@@ -170,9 +175,16 @@ export async function accept(id: string): Promise<string | null> {
     await pc.setRemoteDescription({ type: "offer", sdp: s.offer.sdp });
     const ch = s.peer.role === "guest" ? guestCh : viewerCh;
     if (!ch) throw new Error("Room closed");
-    s.worker = protectMedia(pc, ch.mediaKey, s.peer.id, s.mediaSession, true, () => {
-      if (sessions.get(id) === s) drop(id);
-    });
+    if (!s.offer.kemPublic) throw new Error("Invalid protected offer");
+    const media = createMediaBox(s.offer.kemPublic);
+    s.mediaBox = media.box;
+    try {
+      s.worker = protectMedia(pc, media.key, s.peer.id, s.mediaSession, true, () => {
+        if (sessions.get(id) === s) drop(id);
+      });
+    } finally {
+      media.key.fill(0);
+    }
     const video = en.videoTrack;
     // Guests get a place on screen, and hear everyone but themselves; viewers hear the program.
     if (s.peer.role === "guest") s.source = en.reserveGuest();
@@ -206,21 +218,23 @@ export async function accept(id: string): Promise<string | null> {
 async function answer(s: Session): Promise<string | null> {
   const pc = s.pc;
   const ch = s.peer.role === "guest" ? guestCh : viewerCh;
-  if (!pc || !ch) return null;
+  if (!pc || !ch || !identity || !s.mediaBox) return null;
   if (pc.signalingState === "have-remote-offer") {
     await pc.setLocalDescription(await pc.createAnswer());
     await waitForIce(pc);
   }
   const sdp = pc.localDescription?.sdp;
-  if (!sdp) return null;
-  const sealed = await seal(ch, {
+  if (!sdp || sessions.get(s.peer.id) !== s || !identity) return null;
+  const signed = signAnswer(identity, ch.topic, s.offer, {
     t: "answer",
     from: hostId,
     to: s.peer.id,
     sdp,
     mediaSession: s.mediaSession,
+    mediaBox: s.mediaBox,
     ts: Math.floor(Date.now() / 1000),
   });
+  const sealed = await seal(ch, signed);
   if (!s.peer.manual) relays?.publish(ch.topic, sealed);
   return manualCode("a", sealed);
 }

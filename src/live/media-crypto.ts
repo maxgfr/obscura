@@ -5,7 +5,7 @@
 import { decrypt, encrypt, hkdfSha256 } from "pqbox";
 
 const enc = new TextEncoder();
-const LABEL = enc.encode("obscura/v3/media-frame");
+const LABEL = enc.encode("obscura/v4/media-frame");
 const MAX_FRAME = 16 * 1024 * 1024;
 const WINDOW = 128n;
 const MASK = (1n << WINDOW) - 1n;
@@ -20,7 +20,7 @@ export function mediaKey(
   if (root.length !== 32 || !/^[a-z0-9]{8,32}$/.test(peer) || !/^[0-9a-f]{32}$/.test(session))
     throw new Error("Invalid media context");
   return hkdfSha256(root, {
-    salt: enc.encode("obscura/v3/media-key"),
+    salt: enc.encode("obscura/v4/media-key"),
     info: enc.encode(`${peer}/${session}/${direction}/${kind}`),
     length: 32,
   }) as Uint8Array<ArrayBuffer>;

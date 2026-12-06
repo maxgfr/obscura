@@ -159,7 +159,13 @@ export function JoinApp(): JSX.Element {
   }
 
   const start = () => {
-    void join({ role: link.role, secret: link.secret, name, media: guest ? media : null });
+    void join({
+      role: link.role,
+      secret: link.secret,
+      fingerprint: link.fingerprint,
+      name,
+      media: guest ? media : null,
+    });
   };
   const connected = state.kind === "connected" ? state : null;
   const waiting = state.kind === "waiting" || state.kind === "connecting";

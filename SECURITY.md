@@ -69,8 +69,11 @@ obscura is a recording studio that runs entirely in your browser. The goals:
   HKDF-SHA-256, SHA-256, random keys) comes from [pqbox](https://github.com/maxgfr/pqbox),
   which compiles RustCrypto crates to WebAssembly for the web app and is a regular crate
   for the CLI. obscura implements none itself. The encryption is symmetric with 256-bit
-  keys. For private live rooms the high-entropy link secret also derives a separate media
-  root. A fresh authenticated answer nonce and unique joiner id bind separate audio/video
+  keys. For private live rooms, the link secret authorizes encrypted signaling and pins the
+  host's pqbox-max public signing key. Each joiner creates a fresh pqbox-max hybrid KEM
+  key pair; the host seals a random media root to that key and signs the complete answer,
+  binding the offer and negotiated SDP. Other link holders cannot derive that media root.
+  A fresh authenticated answer nonce and unique joiner id bind separate audio/video
   and direction keys. Encoded frames are protected by PQBox AEAD before WebRTC transport,
   with authenticated counters and a bounded replay window. New links require encoded
   transforms; unsupported browsers are refused, never silently downgraded. WHIP ingest

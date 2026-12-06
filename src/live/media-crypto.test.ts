@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { mediaCipher, mediaKey } from "./media-crypto";
-import { channel, newSecret } from "./signal";
+import { newSecret } from "./signal";
 
 const peer = "abcdefgh1234";
 const session = "12".repeat(16);
 
 describe("PQBox protected media", () => {
-  test("each direction, kind and negotiated session has a different key", async () => {
-    const ch = await channel(newSecret());
-    const key = mediaKey(ch.mediaKey, peer, session, "host", "video");
-    expect(key).not.toEqual(ch.key);
-    expect(key).toEqual(mediaKey(ch.mediaKey, peer, session, "host", "video"));
-    expect(key).not.toEqual(mediaKey(ch.mediaKey, peer, session, "guest", "video"));
-    expect(key).not.toEqual(mediaKey(ch.mediaKey, peer, session, "host", "audio"));
-    expect(key).not.toEqual(mediaKey(ch.mediaKey, peer, "34".repeat(16), "host", "video"));
-    expect(() => mediaKey(ch.mediaKey, peer, "", "host", "video")).toThrow();
+  test("each direction, kind and negotiated session has a different key", () => {
+    const root = newSecret();
+    const key = mediaKey(root, peer, session, "host", "video");
+    expect(key).not.toEqual(root);
+    expect(key).toEqual(mediaKey(root, peer, session, "host", "video"));
+    expect(key).not.toEqual(mediaKey(root, peer, session, "guest", "video"));
+    expect(key).not.toEqual(mediaKey(root, peer, session, "host", "audio"));
+    expect(key).not.toEqual(mediaKey(root, peer, "34".repeat(16), "host", "video"));
+    expect(() => mediaKey(root, peer, "", "host", "video")).toThrow();
   });
 
   test("authenticates frames, permits bounded reordering and rejects replay", () => {

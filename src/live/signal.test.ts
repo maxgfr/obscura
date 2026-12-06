@@ -17,6 +17,7 @@ import {
 
 const msg = (over: Partial<Message> = {}): Message => ({
   t: "offer",
+  kemPublic: "A".repeat(2228),
   from: "abcdefgh1234",
   sdp: "v=0\r\n",
   name: "Sam",

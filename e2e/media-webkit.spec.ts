@@ -25,7 +25,7 @@ test("a protected viewer receives the program on an encoded-transform capable br
     return;
   }
   const link = host.page.getByTestId("viewer-link");
-  await expect(link).toHaveValue(/#watch3=/);
+  await expect(link).toHaveValue(/#watch4=/);
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto(await link.inputValue());
