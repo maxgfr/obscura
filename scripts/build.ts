@@ -130,6 +130,7 @@ const WORKERS = {
   __OPFS_WORKER_URL__: "src/workers/opfs-writer.ts",
   __KDF_WORKER_URL__: "src/workers/kdf-worker.ts",
   __CLOCK_WORKER_URL__: "src/workers/clock.ts",
+  __MEDIA_CRYPTO_WORKER_URL__: "src/workers/media-crypto-worker.ts",
   __TAP_WORKLET_URL__: "src/workers/tap-worklet.ts",
 } as const;
 

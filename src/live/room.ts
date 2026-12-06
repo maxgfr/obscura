@@ -7,7 +7,9 @@
  * them in. Joiners make the offer; the host answers through the relays
  * (signal.ts) or, when no relay gets through, by codes copied by hand.
  */
+
 import type { Engine } from "../studio/engine";
+import { protectMedia, supportsMediaCrypto } from "./media-transform";
 import { MAX_GUESTS, MAX_VIEWERS, type Peer, peers, type Role, room } from "./room-state";
 import {
   b64url,
@@ -32,6 +34,8 @@ interface Session {
   offer: Message;
   pc: RTCPeerConnection | null;
   source: string | null;
+  worker: Worker | null;
+  mediaSession: string;
 }
 
 let relays: Relays | null = null;
@@ -52,7 +56,7 @@ export function joinLink(role: Role, secret: Uint8Array): string {
   if (isLocalHost())
     for (const r of new URLSearchParams(location.search).getAll("relay"))
       u.searchParams.append("relay", r);
-  u.hash = `${role === "guest" ? "join" : "watch"}=${b64url(secret)}`;
+  u.hash = `${role === "guest" ? "join3" : "watch3"}=${b64url(secret)}`;
   return u.href;
 }
 
@@ -61,6 +65,7 @@ export async function startRoom(
   turnServer: RTCIceServer | null = null,
 ): Promise<void> {
   if (room.value.kind !== "off") return;
+  if (!supportsMediaCrypto()) throw new Error("Update your browser to use encrypted live rooms.");
   room.value = { kind: "starting" };
   host = engine;
   turn = turnServer;
@@ -90,6 +95,10 @@ export function stopRoom(): void {
   for (const id of [...sessions.keys()]) drop(id);
   relays?.close();
   relays = null;
+  guestCh?.key.fill(0);
+  guestCh?.mediaKey.fill(0);
+  viewerCh?.key.fill(0);
+  viewerCh?.mediaKey.fill(0);
   guestCh = viewerCh = null;
   host = null;
   turn = null;
@@ -116,6 +125,10 @@ function onOffer(m: Message, role: Role, manual: boolean): Promise<string | null
     offer: m,
     pc: null,
     source: null,
+    worker: null,
+    mediaSession: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join(""),
   };
   sessions.set(m.from, s);
   publish();
@@ -155,6 +168,11 @@ export async function accept(id: string): Promise<string | null> {
   };
   try {
     await pc.setRemoteDescription({ type: "offer", sdp: s.offer.sdp });
+    const ch = s.peer.role === "guest" ? guestCh : viewerCh;
+    if (!ch) throw new Error("Room closed");
+    s.worker = protectMedia(pc, ch.mediaKey, s.peer.id, s.mediaSession, true, () => {
+      if (sessions.get(id) === s) drop(id);
+    });
     const video = en.videoTrack;
     // Guests get a place on screen, and hear everyone but themselves; viewers hear the program.
     if (s.peer.role === "guest") s.source = en.reserveGuest();
@@ -200,6 +218,7 @@ async function answer(s: Session): Promise<string | null> {
     from: hostId,
     to: s.peer.id,
     sdp,
+    mediaSession: s.mediaSession,
     ts: Math.floor(Date.now() / 1000),
   });
   if (!s.peer.manual) relays?.publish(ch.topic, sealed);
@@ -214,6 +233,7 @@ export function drop(id: string): void {
   if (!s) return;
   sessions.delete(id);
   s.pc?.close();
+  s.worker?.terminate();
   if (s.source) {
     host?.mixer.dropMinus(s.source);
     host?.removeGuest(s.source);
