@@ -58,6 +58,9 @@ obscura is a recording studio that runs entirely in your browser. The goals:
   append-only WebM), not a lost one. Saving elsewhere copies the file disk to disk.
 - **Metadata.** MP4 creation and modification times are zeroed, file names carry
   only the local date and time, and no device, title or location is written.
+- **Shared origin.** The app is served from `maxgfr.github.io`, and browsers give every site
+  of that origin the same storage. A recording that is not encrypted can be read there by
+  another of those sites; an encrypted one can only be deleted or replaced.
 - **Encryption** ([FORMAT.md](FORMAT.md)): Argon2id (64 MiB, 3 passes) stretches
   the passphrase into a 256-bit key in a worker. Chunks are XChaCha20-Poly1305, each
   with a fresh random 192-bit nonce, and with the header, a random per-file id, the
