@@ -55,6 +55,16 @@ function waitForIce(peer: RTCPeerConnection, ms = 3000): Promise<void> {
   });
 }
 
+/** WHIP: deleting the session resource ends the stream on the server side. */
+async function hangUp(session: string, token: string): Promise<void> {
+  await fetch(session, {
+    method: "DELETE",
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  }).catch(() => {});
+}
+
 export async function goLive(
   endpoint: string,
   token: string,
@@ -73,6 +83,8 @@ export async function goLive(
   bearer = token;
   const peer = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
   pc = peer;
+  // "End stream" may come while still connecting: nothing after it may bring the stream back.
+  const ended = () => pc !== peer;
   try {
     const stream = new MediaStream(audio ? [video, audio] : [video]);
     const vt = peer.addTransceiver(video, { direction: "sendonly", streams: [stream] });
@@ -81,6 +93,7 @@ export async function goLive(
     if (caps && "setCodecPreferences" in vt) vt.setCodecPreferences(preferH264(caps.codecs));
     await peer.setLocalDescription(await peer.createOffer());
     await waitForIce(peer);
+    if (ended()) return;
     const offer = peer.localDescription?.sdp;
     if (!offer) throw new Error("could not create an offer");
     const res = await fetch(url, {
@@ -96,9 +109,15 @@ export async function goLive(
     if (res.status !== 201 && res.status !== 200)
       throw new Error(`the ingest answered ${res.status} ${res.statusText}`.trim());
     const loc = res.headers.get("location");
-    resource = loc ? new URL(loc, url).href : null;
+    const session = loc ? new URL(loc, url).href : null;
+    if (ended()) {
+      if (session) await hangUp(session, token);
+      return;
+    }
+    resource = session;
     await peer.setRemoteDescription({ type: "answer", sdp: await res.text() });
     peer.addEventListener("connectionstatechange", () => {
+      if (ended()) return;
       if (peer.connectionState === "connected" && live.value.kind === "connecting")
         live.value = { kind: "live", since: performance.now() };
       if (peer.connectionState === "failed") {
@@ -107,6 +126,7 @@ export async function goLive(
       }
     });
   } catch (err) {
+    if (ended()) return;
     await stopLive(false);
     live.value = { kind: "error", message: err instanceof Error ? err.message : String(err) };
   }
@@ -118,15 +138,8 @@ export async function stopLive(resetState = true): Promise<void> {
   peer?.close();
   const res = resource;
   resource = null;
-  if (res) {
-    // WHIP: deleting the session resource ends the stream on the server side.
-    await fetch(res, {
-      method: "DELETE",
-      headers: bearer ? { authorization: `Bearer ${bearer}` } : {},
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-    }).catch(() => {});
-  }
+  const token = bearer;
   bearer = "";
   if (resetState) live.value = { kind: "off" };
+  if (res) await hangUp(res, token);
 }
