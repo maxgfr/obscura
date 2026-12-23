@@ -318,8 +318,13 @@ pub fn encode_link(doc: &Value, base: &str) -> Result<String> {
     let json = serde_json::to_vec(&shareable(doc))?;
     let mut z = Vec::new();
     DeflateEncoder::new(&json[..], Compression::best()).read_to_end(&mut z)?;
+    let data = URL_SAFE_NO_PAD.encode(z);
+    // Refused here rather than by whoever receives it.
+    if data.len() > MAX_LINK || json.len() as u64 > MAX_JSON {
+        bail!("this layout is too large for a link");
+    }
     let base = base.split('#').next().unwrap_or(base);
-    Ok(format!("{base}#s={}", URL_SAFE_NO_PAD.encode(z)))
+    Ok(format!("{base}#s={data}"))
 }
 
 /// Accepts a full link or just its `#s=…` fragment.
@@ -351,6 +356,36 @@ mod tests {
         let link = encode_link(&d, DEFAULT_BASE).unwrap();
         assert!(link.starts_with("https://maxgfr.github.io/obscura/#s="));
         assert_eq!(decode_link(&link).unwrap(), d);
+    }
+
+    #[test]
+    fn makes_no_link_that_could_not_be_opened() {
+        let mut d = default_doc().unwrap();
+        let mut text = d["scenes"][0]["layers"][0].clone();
+        for field in ["source", "audio"] {
+            text.as_object_mut().unwrap().remove(field);
+        }
+        text["kind"] = json!("text");
+        text["text"] = json!({
+            "value": "a".repeat(500), "font": "sans", "size": 64, "weight": 700,
+            "color": "#ffffff", "background": null, "align": "left",
+        });
+        let scenes: Vec<Value> = (0..12)
+            .map(|i| {
+                let layers: Vec<Value> = (0..32)
+                    .map(|j| {
+                        let mut l = text.clone();
+                        l["id"] = json!(format!("l{i}x{j}"));
+                        l
+                    })
+                    .collect();
+                json!({ "id": format!("scene{i}"), "name": "Same", "layers": layers })
+            })
+            .collect();
+        d["scenes"] = json!(scenes);
+        validate(&d).unwrap();
+        let err = encode_link(&d, DEFAULT_BASE).unwrap_err().to_string();
+        assert!(err.contains("too large"), "{err}");
     }
 
     #[test]

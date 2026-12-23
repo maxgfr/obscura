@@ -121,6 +121,8 @@ export const LIMITS = {
   name: 60,
   text: 500,
   link: 16_000,
+  /** Bytes of the layout inside a link, once inflated. */
+  linkDoc: 256 * 1024,
 };
 
 /** How far a layer may go off the canvas, and how small or large it may get (canvas fractions). */
@@ -586,7 +588,8 @@ export async function encodeLink(doc: StudioDoc): Promise<string> {
   const json = new TextEncoder().encode(JSON.stringify(shareable(doc)));
   const data = toBase64Url(await pipe(json, new CompressionStream("deflate-raw")));
   // Refused here rather than by whoever receives it.
-  if (data.length > LIMITS.link) throw new SceneError("This layout is too large for a link.");
+  if (data.length > LIMITS.link || json.length > LIMITS.linkDoc)
+    throw new SceneError("This layout is too large for a link.");
   return `s=${data}`;
 }
 
@@ -595,7 +598,7 @@ export async function decodeLink(fragment: string): Promise<StudioDoc> {
   const m = /^#?s=([A-Za-z0-9_-]+)$/.exec(fragment);
   if (!m?.[1]) throw new SceneError("link: no scene in this link");
   if (m[1].length > LIMITS.link) throw new SceneError("link: too long");
-  const raw = await pipeLimited(fromBase64Url(m[1]), 256 * 1024);
+  const raw = await pipeLimited(fromBase64Url(m[1]), LIMITS.linkDoc);
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));

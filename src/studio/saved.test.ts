@@ -140,3 +140,15 @@ test("a layout too large for a link is refused by the sender, not by who receive
     });
   await expect(encodeLink(d)).rejects.toThrow("too large");
 });
+
+test("so is one that compresses well but is too large to be opened", async () => {
+  const text = newLayer("text");
+  if (text.text) text.text.value = "a".repeat(500);
+  const d = defaultDoc();
+  d.scenes = Array.from({ length: 12 }, (_, i) => ({
+    id: `scene${i}`,
+    name: "Same",
+    layers: Array.from({ length: 32 }, (_, j) => ({ ...text, id: `l${i}x${j}` })),
+  }));
+  await expect(encodeLink(d)).rejects.toThrow("too large");
+});
