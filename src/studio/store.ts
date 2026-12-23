@@ -5,6 +5,7 @@
  * undone for as long as the page is open.
  */
 import { computed, effect, signal } from "@preact/signals";
+import { mergeDocs, same } from "./merge";
 import {
   clampRect,
   defaultDoc,
@@ -16,6 +17,7 @@ import {
   readSaved,
   type Scene,
   type StudioDoc,
+  validateDoc,
 } from "./scene";
 
 export const STORAGE_KEY = "obscura.studio.v1";
@@ -79,18 +81,38 @@ export const selectedLayer = computed(
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 /** The document taken from another tab, which has saved it already. */
 let adopted: StudioDoc | null = null;
+/** This tab's document when it last agreed with the saved one: what was edited since is told from it. */
+let base: StudioDoc = doc.peek();
+/** The saved layout has edits of another tab that this one does not show yet. */
+let behind = false;
+
+/** This tab's document and what another tab has saved in the meantime; null if that cannot be used. */
+function withSaved(raw: string, ours: StudioDoc): StudioDoc | null {
+  try {
+    return validateDoc(mergeDocs(base, ours, readSaved(raw)));
+  } catch {
+    onlyCopy = raw;
+    return null;
+  }
+}
 
 /** Writes the last edits now (nothing to do when there are none). */
 export function flush(): void {
   if (saveTimer === undefined) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  const json = JSON.stringify(doc.peek());
-  if (json === stored) return;
+  const ours = doc.peek();
   try {
-    putAside();
-    globalThis.localStorage?.setItem(STORAGE_KEY, json);
+    const now = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+    const both = now !== null && (behind || now !== stored) ? withSaved(now, ours) : null;
+    const json = JSON.stringify(both ?? ours);
+    if (json !== now) {
+      putAside();
+      globalThis.localStorage?.setItem(STORAGE_KEY, json);
+    }
     stored = json;
+    base = ours;
+    behind = both !== null && !same(both, ours);
     saveFailed.value = false;
   } catch {
     // Storage full or blocked: the studio keeps working, unsaved.
@@ -112,7 +134,24 @@ if (typeof document !== "undefined") {
   });
 }
 
-/** Takes the layout another tab has just saved, so that this tab does not write over it. */
+/**
+ * Shows what other tabs have saved, with this tab's last edits. Not while
+ * recording or streaming: the picture would change by itself. Edits saved
+ * meanwhile keep theirs all the same (see `flush`).
+ */
+export function takeIn(): void {
+  flush();
+  if (saveFailed.peek()) return; // what is here is saved nowhere else
+  let now: string | null = null;
+  try {
+    now = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    // Storage blocked: nothing to take.
+  }
+  if (now !== null && (behind || now !== stored)) adoptSaved(now);
+}
+
+/** Takes the layout another tab has just saved, in place of this one. */
 export function adoptSaved(raw: string): void {
   let next: StudioDoc;
   try {
@@ -125,7 +164,8 @@ export function adoptSaved(raw: string): void {
   }
   stored = raw;
   onlyCopy = null;
-  adopted = onScene(next, activeScene.peek().id);
+  adopted = base = onScene(next, activeScene.peek().id);
+  behind = false;
   past.length = future.length = 0;
   doc.value = adopted;
   keepSelection();

@@ -7,7 +7,6 @@ import { pruneImages } from "../studio/assets";
 import { captures, Engine, engine, renderStats, setEngine } from "../studio/engine";
 import { decodeLink } from "../studio/scene";
 import {
-  adoptSaved,
   doc,
   goToScene,
   moveLayer,
@@ -18,6 +17,7 @@ import {
   selected,
   selectedLayer,
   setLayer,
+  takeIn,
   undo,
   unreadable,
   update,
@@ -181,11 +181,16 @@ function useSavedLayout(): void {
         );
     });
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY && e.newValue && !inUse()) adoptSaved(e.newValue);
+      if (e.key === STORAGE_KEY && e.newValue && !inUse()) takeIn();
     };
     window.addEventListener("storage", onStorage);
+    // What other tabs changed during a recording or a live comes in at its end.
+    const stopTaking = effect(() => {
+      if (!inUse()) takeIn();
+    });
     return () => {
       stop();
+      stopTaking();
       window.removeEventListener("storage", onStorage);
     };
   }, []);

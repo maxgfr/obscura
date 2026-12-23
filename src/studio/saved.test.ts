@@ -81,6 +81,27 @@ describe("the saved layout", () => {
   });
 });
 
+test("edits of two tabs are both kept, though one is recording and does not show the other's", async () => {
+  const d = mine();
+  const { store, data } = await start(JSON.stringify(d));
+  const saved = () => JSON.parse(data.get("obscura.studio.v1") ?? "") as StudioDoc;
+  const other = structuredClone(d);
+  other.scenes.push({ id: "fromtheother", name: "Third", layers: [] });
+  if (other.scenes[1]) other.scenes[1].name = "Renamed there";
+  data.set("obscura.studio.v1", JSON.stringify(other));
+
+  // Twice: the second save starts from what the first one wrote.
+  for (const name of ["Edited", "Edited again"]) {
+    store.update((x) => store.mapScene(x, d.scenes[0]?.id as string, (s) => ({ ...s, name })));
+    await Bun.sleep(300);
+    expect(saved().scenes.map((s) => s.name)).toEqual([name, "Renamed there", "Third"]);
+  }
+  expect(store.doc.value.scenes).toHaveLength(2);
+
+  store.takeIn();
+  expect(store.doc.value).toEqual(saved());
+});
+
 describe("undo", () => {
   test("a removed scene comes back, then goes again", async () => {
     const { store } = await start(JSON.stringify(mine()));

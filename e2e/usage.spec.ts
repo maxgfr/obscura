@@ -38,6 +38,27 @@ test("two tabs keep one layout", async ({ browser }) => {
   await ctx.close();
 });
 
+test("what another tab adds during a recording comes in at its end", async ({ browser }) => {
+  const { page, ctx } = await studio(browser);
+  const other = await ctx.newPage();
+  await other.goto("/?nosw");
+  await expect(scenes(other)).toHaveCount(2);
+  await page.bringToFront();
+  await page.getByTestId("record").click();
+  await page.getByTestId("stop").waitFor();
+  await other.bringToFront();
+  await other.getByTestId("add-scene").click();
+  await other.waitForTimeout(400);
+  await page.bringToFront();
+  await page.getByTestId("add-scene").click();
+  await expect(scenes(page)).toHaveCount(3);
+  // Both scenes are saved, though this tab does not change its picture while it records.
+  await expect(scenes(other)).toHaveCount(4);
+  await page.getByTestId("stop").click();
+  await expect(scenes(page)).toHaveCount(4);
+  await ctx.close();
+});
+
 test("what is removed can be put back", async ({ browser }) => {
   const { page, ctx } = await studio(browser);
   await page.getByTestId("layer-camera").click();
