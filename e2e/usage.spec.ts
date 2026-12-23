@@ -55,6 +55,8 @@ test("what another tab adds during a recording comes in at its end", async ({ br
   // Both scenes are saved, though this tab does not change its picture while it records.
   await expect(scenes(other)).toHaveCount(4);
   await page.getByTestId("stop").click();
+  // The end is once the file is finished, which can take a slow machine longer than an assertion waits.
+  await page.getByTestId("saved").waitFor();
   await expect(scenes(page)).toHaveCount(4);
   await ctx.close();
 });
