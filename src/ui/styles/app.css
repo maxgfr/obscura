@@ -147,7 +147,7 @@ a {
 .btn-rec {
   min-height: 40px;
   padding: 0 18px;
-  background: var(--rec);
+  background: var(--rec-fill);
   border-color: transparent;
   color: white;
   font-weight: 650;
@@ -155,6 +155,11 @@ a {
 
 .btn-rec:hover:not(:disabled) {
   background: var(--rec-hover);
+}
+
+.btn-danger {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .btn-stop {
@@ -418,7 +423,7 @@ input[type="checkbox"] {
 }
 
 .badge-live {
-  background: var(--rec);
+  background: var(--rec-fill);
   color: white;
   letter-spacing: 0.05em;
 }
@@ -457,8 +462,8 @@ input[type="checkbox"] {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 48px;
-  padding: 0 10px 0 14px;
+  height: calc(48px + var(--safe-top));
+  padding: var(--safe-top) 10px 0 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   flex: none;
@@ -1242,6 +1247,9 @@ input[type="checkbox"] {
 .file-actions {
   display: flex;
   gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .toasts {
@@ -1412,5 +1420,61 @@ input[type="checkbox"] {
 
   .sheet-body {
     padding-bottom: calc(22px + var(--safe-bottom));
+  }
+}
+
+/* ── phones and touch ─────────────────────────────────────────────────── */
+@media (max-width: 900px), (pointer: coarse) {
+  /* Under 16px, iOS zooms the page into a field when it is tapped. */
+  input:not([type="checkbox"], [type="range"], [type="color"]),
+  .code-row input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .file {
+    flex-wrap: wrap;
+  }
+
+  .file-main {
+    flex-basis: 200px;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn,
+  .btn.sm,
+  .segmented button {
+    min-height: 40px;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .icon-btn.sm {
+    width: 34px;
+    height: 40px;
+  }
+
+  .icon-btn.xs {
+    width: 26px;
+    height: 26px;
+  }
+
+  .row-main,
+  .menu-item {
+    min-height: 44px;
+  }
+
+  input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  .check {
+    min-height: 32px;
   }
 }
