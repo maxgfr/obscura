@@ -7,11 +7,19 @@ const FAMILIES = {
   mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
 };
 
+const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** Lines that fit: broken between words, or inside a word wider than the layer (a link, Chinese). */
 export function wrap(measure: (s: string) => number, text: string, maxWidth: number): string[] {
   const out: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
-    for (const word of para.split(/(\s+)/)) {
+    const words = para
+      .split(/(\s+)/)
+      .flatMap((w) =>
+        measure(w.trimEnd()) > maxWidth ? Array.from(letters.segment(w), (g) => g.segment) : [w],
+      );
+    for (const word of words) {
       const next = line + word;
       if (line && measure(next.trimEnd()) > maxWidth) {
         out.push(line.trimEnd());
