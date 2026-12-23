@@ -160,6 +160,21 @@ test("without private storage, a recording is listed and leaving asks first", as
   await ctx.close();
 });
 
+test("strong noise reduction that cannot be downloaded says so", async ({ browser }) => {
+  const { page, ctx } = await studio(browser);
+  await page.route("**/assets/noise/**", (r) => r.abort());
+  await expect(page.getByTestId("mute")).toBeVisible();
+  await page.getByTestId("layer-mic").click();
+  await page.getByLabel("Noise reduction").selectOption("rnnoise");
+  const alert = page.getByTestId("mixer").getByRole("alert");
+  await expect(alert).toContainText("without it");
+  await page.unroute("**/assets/noise/**");
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByTestId("mute")).toBeVisible();
+  await ctx.close();
+});
+
 test("a full disk stops the recording, says so, and leaves a file that can be deleted", async ({
   browser,
 }) => {

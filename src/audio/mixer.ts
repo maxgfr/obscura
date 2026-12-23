@@ -117,7 +117,8 @@ export class Mixer {
     return this.channels.has(source);
   }
 
-  async add(source: string, track: MediaStreamTrack, rnnoise: boolean): Promise<void> {
+  /** False when RNNoise was asked for and could not be loaded: the source is mixed without it. */
+  async add(source: string, track: MediaStreamTrack, rnnoise: boolean): Promise<boolean> {
     this.remove(source);
     const ctx = this.ctx;
     const input = ctx.createMediaStreamSource(new MediaStream([track]));
@@ -153,6 +154,7 @@ export class Mixer {
       buf: new Float32Array(analyser.fftSize),
       destroy,
     });
+    return !rnnoise || denoise !== null;
   }
 
   private async rnnoise(): Promise<AudioNode> {
@@ -160,10 +162,16 @@ export class Mixer {
     rnnoiseBinary ??= loadRnnoise({
       url: __NOISE_ASSETS__.wasm,
       simdUrl: __NOISE_ASSETS__.simd,
-    }).catch((err) => {
-      rnnoiseBinary = null;
-      throw err;
-    });
+    })
+      .then((bin) => {
+        // An error page in its place would leave the microphone silent.
+        if (new DataView(bin).getUint32(0) !== 0x0061736d) throw new Error("not WebAssembly");
+        return bin;
+      })
+      .catch((err) => {
+        rnnoiseBinary = null;
+        throw err;
+      });
     this.workletLoaded ??= this.ctx.audioWorklet
       .addModule(trustedScriptUrl(__NOISE_ASSETS__.worklet) as string)
       .catch((err) => {

@@ -36,6 +36,8 @@ export interface Capture {
 /** Live captures, for the indicator and the inspector. */
 export const captures = signal<Capture[]>([]);
 export const captureErrors = signal<Record<string, string>>({});
+/** Sources whose strong noise reduction could not be loaded (offline, the first time). */
+export const noiseMissing = signal<Set<string>>(new Set());
 /** Session device choices; never saved. */
 export const devices = signal<{ camera: string; mic: string }>({ camera: "", mic: "" });
 export const monitors = signal<Set<string>>(new Set());
@@ -193,7 +195,7 @@ export class Engine {
       player.srcObject = new MediaStream([at]);
       await player.play().catch(() => {});
     }
-    if (at) await this.mixer.add(source, at, rnnoise);
+    const cleaned = at ? await this.mixer.add(source, at, rnnoise) : true;
     const cap: Capture = {
       source,
       kind,
@@ -209,8 +211,17 @@ export class Engine {
         if (stream.getTracks().every((x) => x.readyState === "ended")) this.release(source);
       });
     this.live.set(source, cap);
+    this.setNoiseMissing(source, !cleaned);
     captures.value = [...this.live.values()];
     this.syncAudio();
+  }
+
+  private setNoiseMissing(source: string, missing: boolean): void {
+    if (noiseMissing.value.has(source) === missing) return;
+    const next = new Set(noiseMissing.value);
+    if (missing) next.add(source);
+    else next.delete(source);
+    noiseMissing.value = next;
   }
 
   release(source: string): void {
@@ -223,6 +234,7 @@ export class Engine {
       cap.player.srcObject = null;
     }
     this.mixer.remove(source);
+    this.setNoiseMissing(source, false);
     this.live.delete(source);
     captures.value = [...this.live.values()];
   }

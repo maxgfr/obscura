@@ -1,7 +1,7 @@
 /** Audio of the active scene: a meter, volume, mute and monitor per source. */
 import type { JSX } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import { captureErrors, captures, engine, monitors } from "../../studio/engine";
+import { captureErrors, captures, engine, monitors, noiseMissing } from "../../studio/engine";
 import { activeScene, setLayer } from "../../studio/store";
 import { Icon } from "./Icons";
 
@@ -109,6 +109,18 @@ export function Mixer(): JSX.Element {
                   <Icon name="headphones" size={16} />
                 </button>
               </div>
+              {noiseMissing.value.has(source) && (
+                <p class="small error" role="alert">
+                  Strong noise reduction could not be downloaded: {l.name} is recorded without it.{" "}
+                  <button
+                    type="button"
+                    class="link"
+                    onClick={() => void engine?.reopenWithNoise(l)}
+                  >
+                    Try again
+                  </button>
+                </p>
+              )}
             </div>
           );
         })
