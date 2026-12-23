@@ -35,7 +35,8 @@ The [`obscura` CLI](#cli) opens encrypted recordings and repairs interrupted one
 | Live to a platform | Also on `live.html`: stream the program over **WHIP** (WebRTC ingest) to a URL you give. `live.html` is the only page allowed to use the network.                                                                                                                                                                                                                                            |
 
 Shortcuts: `R` record/stop, `P` pause, `1`–`9` scenes, arrows to nudge (with `Shift`, by 10 px),
-`[` `]` to reorder, `Delete` to remove, `Esc` to deselect. In the preview, `Shift` keeps the aspect
+`[` `]` to reorder, `Delete` to remove, `Ctrl`/`Cmd`+`Z` to undo (with `Shift`, to redo), `Esc` to
+deselect. In the preview, `Shift` keeps the aspect
 ratio while resizing and `Alt` turns snapping off.
 
 The security model and its limits are in [SECURITY.md](SECURITY.md), and the

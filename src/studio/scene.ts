@@ -123,6 +123,20 @@ export const LIMITS = {
   link: 16_000,
 };
 
+/** How far a layer may go off the canvas, and how small or large it may get (canvas fractions). */
+const RECT = { min: -2, max: 3, minSize: 0.005, maxSize: 4 };
+
+/** The nearest rectangle `validateDoc` accepts: a typed or dragged value may be anything. */
+export function clampRect(r: Rect): Rect {
+  const fit = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+  return {
+    x: fit(r.x, RECT.min, RECT.max),
+    y: fit(r.y, RECT.min, RECT.max),
+    w: fit(r.w, RECT.minSize, RECT.maxSize),
+    h: fit(r.h, RECT.minSize, RECT.maxSize),
+  };
+}
+
 const ID = /^[a-z0-9]{1,16}$/;
 const COLOR = /^#[0-9a-f]{6}$/;
 
@@ -397,10 +411,10 @@ function validateLayer(v: unknown, at: string): Layer {
     visible: bool(o.visible, `${at}.visible`),
     locked: bool(o.locked, `${at}.locked`),
     rect: {
-      x: num(r.x, -2, 3, `${at}.rect.x`),
-      y: num(r.y, -2, 3, `${at}.rect.y`),
-      w: num(r.w, 0.005, 4, `${at}.rect.w`),
-      h: num(r.h, 0.005, 4, `${at}.rect.h`),
+      x: num(r.x, RECT.min, RECT.max, `${at}.rect.x`),
+      y: num(r.y, RECT.min, RECT.max, `${at}.rect.y`),
+      w: num(r.w, RECT.minSize, RECT.maxSize, `${at}.rect.w`),
+      h: num(r.h, RECT.minSize, RECT.maxSize, `${at}.rect.h`),
     },
     crop,
     opacity: num(o.opacity, 0, 1, `${at}.opacity`),
@@ -520,6 +534,24 @@ export function validateDoc(v: unknown): StudioDoc {
   return doc;
 }
 
+/**
+ * Reads a layout this browser saved. Earlier versions could save a layer they
+ * then refused to read back (dragged or typed out of bounds): its rectangle is
+ * brought back in range, and the rest of the layout with it.
+ */
+export function readSaved(raw: string): StudioDoc {
+  const parsed: unknown = JSON.parse(raw);
+  try {
+    return validateDoc(parsed);
+  } catch {
+    const scenes = (parsed as { scenes?: unknown } | null)?.scenes;
+    for (const s of Array.isArray(scenes) ? scenes : [])
+      for (const l of Array.isArray(s?.layers) ? s.layers : [])
+        if (l?.rect && typeof l.rect === "object") l.rect = clampRect(l.rect);
+    return validateDoc(parsed);
+  }
+}
+
 // ── Links ─────────────────────────────────────────────────────────────────
 
 /** A link carries layout only: local image assets stay on this device. */
@@ -552,7 +584,10 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
 
 export async function encodeLink(doc: StudioDoc): Promise<string> {
   const json = new TextEncoder().encode(JSON.stringify(shareable(doc)));
-  return `s=${toBase64Url(await pipe(json, new CompressionStream("deflate-raw")))}`;
+  const data = toBase64Url(await pipe(json, new CompressionStream("deflate-raw")));
+  // Refused here rather than by whoever receives it.
+  if (data.length > LIMITS.link) throw new SceneError("This layout is too large for a link.");
+  return `s=${data}`;
 }
 
 /** Parses the `s=` part of a studio link (the #fragment, never sent to a server). */

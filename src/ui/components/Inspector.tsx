@@ -1,11 +1,13 @@
 /** Properties of the selected layer, or of the canvas when nothing is selected. */
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { type DeviceInfo, listDevices } from "../../capture/capture";
 import { rec } from "../../record/session";
+import { storeImage } from "../../studio/assets";
 import { captures, devices, engine } from "../../studio/engine";
 import { FONTS, FPS, type Layer, LIMITS, SIZES } from "../../studio/scene";
 import { activeScene, copyLayerTo, doc, selectedLayer, setLayer, update } from "../../studio/store";
+import { toast } from "../toast";
 import { Icon } from "./Icons";
 
 function Field(props: {
@@ -165,6 +167,37 @@ function CaptureControls({ layer }: { layer: Layer }): JSX.Element | null {
   );
 }
 
+/** A shared layout has the place of a picture, never the picture: it is chosen here. */
+function PictureControls({ layer }: { layer: Layer }): JSX.Element {
+  const file = useRef<HTMLInputElement>(null);
+  return (
+    <fieldset class="group">
+      <legend>Picture</legend>
+      {!layer.image && <p class="small muted">No picture yet: this layout came without it.</p>}
+      <button type="button" class="btn sm" onClick={() => file.current?.click()}>
+        <Icon name="image" size={15} /> {layer.image ? "Choose another" : "Choose a picture"}
+      </button>
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+        hidden
+        onChange={async (e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (!f) return;
+          try {
+            setLayer(layer.id, { image: await storeImage(f) });
+          } catch (err) {
+            toast(err instanceof Error ? err.message : "Could not use this image.", "error");
+          }
+        }}
+        data-testid="replace-image"
+      />
+    </fieldset>
+  );
+}
+
 function LayerInspector({ layer }: { layer: Layer }): JSX.Element {
   const set = (patch: Partial<Layer>) => setLayer(layer.id, patch);
   const visual = layer.kind !== "mic";
@@ -179,6 +212,7 @@ function LayerInspector({ layer }: { layer: Layer }): JSX.Element {
         />
       </Field>
       <CaptureControls layer={layer} />
+      {layer.kind === "image" && <PictureControls layer={layer} />}
       {layer.kind === "text" && layer.text && (
         <fieldset class="group">
           <legend>Text</legend>
@@ -580,6 +614,12 @@ function CanvasInspector(): JSX.Element {
           }}
           data-testid="canvas-size"
         >
+          {/* A layout from a link or the CLI may have its own size. */}
+          {!SIZES.some(([w, h]) => size === `${w}x${h}`) && (
+            <option value={size}>
+              {d.canvas.width} × {d.canvas.height}
+            </option>
+          )}
           {SIZES.map(([w, h]) => (
             <option key={`${w}x${h}`} value={`${w}x${h}`}>
               {w} × {h}
@@ -624,7 +664,9 @@ function CanvasInspector(): JSX.Element {
           max={2000}
           step={50}
           format={(v) => `${v} ms`}
-          onInput={(ms) => update((x) => ({ ...x, transition: { ...x.transition, ms } }))}
+          onInput={(ms) =>
+            update((x) => ({ ...x, transition: { ...x.transition, ms } }), "fade")
+          }
         />
       )}
     </div>

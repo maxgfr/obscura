@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { defaultDoc, encodeLink, newLayer, type StudioDoc } from "./scene";
+import type * as Store from "./store";
+
+/** The studio as it starts on a page whose localStorage holds `saved`. */
+let pages = 0;
+async function start(saved: string | null) {
+  const data = new Map<string, string>();
+  if (saved !== null) data.set("obscura.studio.v1", saved);
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    },
+    configurable: true,
+  });
+  const store = (await import(`./store.ts?page=${pages++}`)) as typeof Store;
+  return { store, data };
+}
+
+const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+afterEach(() => {
+  if (original) Object.defineProperty(globalThis, "localStorage", original);
+  else Reflect.deleteProperty(globalThis, "localStorage");
+});
+
+function mine(): StudioDoc {
+  const d = defaultDoc();
+  if (d.scenes[0]) d.scenes[0].name = "My talk";
+  return d;
+}
+
+describe("the saved layout", () => {
+  test("a layer out of bounds does not cost the whole layout", async () => {
+    const d = mine();
+    const layer = d.scenes[0]?.layers[1];
+    if (!layer) throw new Error("fixture");
+    // What earlier versions could save: 2 px wide on a 1920 px canvas, far off to the left.
+    layer.rect = { x: -7, y: 0.5, w: 2 / 1920, h: 0.2 };
+    const { store } = await start(JSON.stringify(d));
+    expect(store.doc.value.scenes[0]?.name).toBe("My talk");
+    expect(store.doc.value.scenes[0]?.layers[1]?.rect).toEqual({ x: -2, y: 0.5, w: 0.005, h: 0.2 });
+  });
+
+  test("one that cannot be read is put aside, not written over", async () => {
+    const newer = JSON.stringify({ ...mine(), v: 2 });
+    const { store, data } = await start(newer);
+    expect(store.doc.value.scenes[0]?.name).toBe("Screen + camera");
+    await Bun.sleep(300);
+    expect([...data.values()]).toContain(newer);
+  });
+
+  test("an edit from another tab is taken, and this tab keeps its scene", async () => {
+    const d = mine();
+    const { store, data } = await start(JSON.stringify(d));
+    store.goToScene(1);
+    const other = structuredClone(d);
+    other.scenes.push({ id: "fromtheother", name: "Third", layers: [] });
+    const raw = JSON.stringify(other);
+    data.set("obscura.studio.v1", raw);
+    store.adoptSaved(raw);
+    expect(store.doc.value.scenes).toHaveLength(3);
+    expect(store.doc.value.active).toBe(1);
+    // Not written back: two tabs would answer each other for ever.
+    await Bun.sleep(300);
+    expect(data.get("obscura.studio.v1")).toBe(raw);
+  });
+});
+
+describe("undo", () => {
+  test("a removed scene comes back, then goes again", async () => {
+    const { store } = await start(JSON.stringify(mine()));
+    const first = store.doc.value.scenes[0]?.id as string;
+    store.update((d) => store.removeScene(d, first));
+    expect(store.doc.value.scenes).toHaveLength(1);
+    expect(store.undo()).toBe(true);
+    expect(store.doc.value.scenes[0]?.name).toBe("My talk");
+    expect(store.redo()).toBe(true);
+    expect(store.doc.value.scenes).toHaveLength(1);
+    expect(store.redo()).toBe(false);
+  });
+
+  test("a drag is one step, and a recording keeps its canvas", async () => {
+    const { store } = await start(JSON.stringify(mine()));
+    const layer = store.doc.value.scenes[0]?.layers[1];
+    if (!layer) throw new Error("fixture");
+    store.update((d) => ({ ...d, canvas: { ...d.canvas, width: 1280, height: 720 } }));
+    for (let i = 0; i < 20; i++) store.setLayer(layer.id, { rect: { ...layer.rect, x: i / 20 } });
+    store.undo();
+    expect(store.doc.value.scenes[0]?.layers[1]?.rect).toEqual(layer.rect);
+    expect(store.doc.value.canvas.width).toBe(1280);
+    store.undo(true);
+    expect(store.doc.value.canvas.width).toBe(1280);
+  });
+});
+
+test("a layout too large for a link is refused by the sender, not by who receives it", async () => {
+  const d = defaultDoc();
+  while (d.scenes.length < 20)
+    d.scenes.push({
+      id: `scene${d.scenes.length}`,
+      name: crypto.randomUUID(),
+      layers: Array.from({ length: 30 }, () => newLayer("camera")),
+    });
+  await expect(encodeLink(d)).rejects.toThrow("too large");
+});

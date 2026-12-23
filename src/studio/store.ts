@@ -1,29 +1,54 @@
 /**
  * Studio state: the document (scenes and layers), the selection and the
  * running transition. The document is saved to localStorage on change —
- * layout only (see scene.ts) — and validated when read back.
+ * layout only (see scene.ts) — and validated when read back. Edits can be
+ * undone for as long as the page is open.
  */
 import { computed, effect, signal } from "@preact/signals";
 import {
+  clampRect,
   defaultDoc,
   type Layer,
   type LayerKind,
   LIMITS,
   newId,
   newLayer,
+  readSaved,
   type Scene,
   type StudioDoc,
-  validateDoc,
 } from "./scene";
 
 export const STORAGE_KEY = "obscura.studio.v1";
+/** A saved layout this version cannot read (damaged, or from a newer one) is put aside here. */
+export const UNREADABLE_KEY = "obscura.studio.unreadable";
+
+/** The saved layout could not be read: the studio started from the default one. */
+export const unreadable = signal(false);
+/** The layout cannot be saved: storage is full or blocked. */
+export const saveFailed = signal(false);
+
+/** What is in localStorage, as last read or written by this page. */
+let stored: string | null = null;
 
 function load(): StudioDoc {
+  let raw: string | null = null;
   try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (raw) return validateDoc(JSON.parse(raw));
+    raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+    if (raw) {
+      const d = readSaved(raw);
+      stored = raw;
+      return d;
+    }
   } catch {
-    // Corrupted or from a newer version: start over rather than run on bad data.
+    // Start over rather than run on bad data, but do not write over it.
+    if (raw) {
+      unreadable.value = true;
+      try {
+        globalThis.localStorage?.setItem(UNREADABLE_KEY, raw);
+      } catch {
+        // No room for a copy.
+      }
+    }
   }
   return defaultDoc();
 }
@@ -42,17 +67,54 @@ export const selectedLayer = computed(
 );
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** The document taken from another tab, which has saved it already. */
+let adopted: StudioDoc | null = null;
+
+/** Writes the last edits now (nothing to do when there are none). */
+export function flush(): void {
+  if (saveTimer === undefined) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  const json = JSON.stringify(doc.peek());
+  if (json === stored) return;
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, json);
+    stored = json;
+    saveFailed.value = false;
+  } catch {
+    // Storage full or blocked: the studio keeps working, unsaved.
+    saveFailed.value = true;
+  }
+}
+
 effect(() => {
   const d = doc.value;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(d));
-    } catch {
-      // Storage full or blocked: the studio keeps working, unsaved.
-    }
-  }, 250);
+  saveTimer = d === adopted ? undefined : setTimeout(flush, 250);
 });
+
+// Closing the tab right after an edit must not lose it.
+if (typeof document !== "undefined") {
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flush();
+  });
+}
+
+/** Takes the layout another tab has just saved, so that this tab does not write over it. */
+export function adoptSaved(raw: string): void {
+  let next: StudioDoc;
+  try {
+    next = readSaved(raw);
+  } catch {
+    return; // from a newer version of the page: this one keeps its own
+  }
+  stored = raw;
+  adopted = onScene(next, activeScene.peek().id);
+  past.length = future.length = 0;
+  doc.value = adopted;
+  keepSelection();
+}
 
 // ── Pure updates (tested) ─────────────────────────────────────────────────
 
@@ -60,7 +122,8 @@ export function mapScene(d: StudioDoc, sceneId: string, fn: (s: Scene) => Scene)
   return { ...d, scenes: d.scenes.map((s) => (s.id === sceneId ? fn(s) : s)) };
 }
 
-export function patchLayer(d: StudioDoc, layerId: string, patch: Partial<Layer>): StudioDoc {
+export function patchLayer(d: StudioDoc, layerId: string, change: Partial<Layer>): StudioDoc {
+  const patch = change.rect ? { ...change, rect: clampRect(change.rect) } : change;
   return {
     ...d,
     scenes: d.scenes.map((s) =>
@@ -126,14 +189,71 @@ export function removeScene(d: StudioDoc, sceneId: string): StudioDoc {
   return { ...d, scenes, active: Math.min(d.active, scenes.length - 1) };
 }
 
+/** The document showing scene `sceneId`, when it still has it. */
+function onScene(d: StudioDoc, sceneId: string): StudioDoc {
+  const i = d.scenes.findIndex((s) => s.id === sceneId);
+  return i < 0 || i === d.active ? d : { ...d, active: i };
+}
+
+// ── Undo ──────────────────────────────────────────────────────────────────
+
+const HISTORY = 100;
+/** Edits of the same thing closer than this are one step (a drag, a word typed). */
+const SAME_STEP_MS = 1000;
+const past: StudioDoc[] = [];
+const future: StudioDoc[] = [];
+let lastEdit = { key: "", at: 0 };
+
+function remember(before: StudioDoc, key: string): void {
+  const now = performance.now();
+  const same = key !== "" && key === lastEdit.key && now - lastEdit.at < SAME_STEP_MS;
+  lastEdit = { key, at: now };
+  future.length = 0;
+  if (same) return;
+  past.push(before);
+  if (past.length > HISTORY) past.shift();
+}
+
+function keepSelection(): void {
+  if (!activeScene.peek().layers.some((l) => l.id === selected.peek())) selected.value = null;
+}
+
+function travel(from: StudioDoc[], to: StudioDoc[], keepCanvas: boolean): boolean {
+  const d = from.pop();
+  if (!d) return false;
+  const now = doc.peek();
+  to.push(now);
+  lastEdit = { key: "", at: 0 };
+  transition.value = null;
+  const next = onScene(d, activeScene.peek().id);
+  // The canvas is locked while recording, against undo too.
+  doc.value = keepCanvas ? { ...next, canvas: now.canvas } : next;
+  keepSelection();
+  return true;
+}
+
+/** Takes back the last edit of the layout; false when there is none. */
+export function undo(keepCanvas = false): boolean {
+  return travel(past, future, keepCanvas);
+}
+
+export function redo(keepCanvas = false): boolean {
+  return travel(future, past, keepCanvas);
+}
+
 // ── Actions ───────────────────────────────────────────────────────────────
 
-export function update(fn: (d: StudioDoc) => StudioDoc): void {
-  doc.value = fn(doc.value);
+/** Edits the document. Edits in a row with the same `step` are undone together. */
+export function update(fn: (d: StudioDoc) => StudioDoc, step = ""): void {
+  const before = doc.value;
+  const next = fn(before);
+  if (next === before) return;
+  remember(before, step);
+  doc.value = next;
 }
 
 export function setLayer(layerId: string, patch: Partial<Layer>): void {
-  update((d) => patchLayer(d, layerId, patch));
+  update((d) => patchLayer(d, layerId, patch), `${layerId}:${Object.keys(patch)}`);
 }
 
 export function addLayer(kind: LayerKind, extra: Partial<Layer> = {}): Layer | null {
@@ -172,6 +292,7 @@ export function goToScene(index: number): void {
 }
 
 export function replaceDoc(next: StudioDoc): void {
+  remember(doc.value, "");
   doc.value = next;
   selected.value = null;
   transition.value = null;

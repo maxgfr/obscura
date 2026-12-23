@@ -68,16 +68,21 @@ export async function loadImage(id: string): Promise<ImageBitmap | null> {
   }
 }
 
-/** Deletes pictures no layer uses any more. */
-export async function pruneImages(used: Set<string>): Promise<void> {
+const DAY = 24 * 3600_000;
+
+/**
+ * Deletes the pictures of layers that are gone, a day after they were added:
+ * another tab may have one it has not saved the layout of yet.
+ */
+export async function pruneImages(used: Set<string>, now = Date.now()): Promise<void> {
   for (const id of memory.keys()) if (!used.has(id)) memory.delete(id);
   if (!hasOpfs()) return;
   try {
     const d = await dir();
     const names: string[] = [];
-    for await (const [n] of d as unknown as AsyncIterable<[string, FileSystemHandle]>)
-      names.push(n);
-    for (const n of names) if (!used.has(n)) await d.removeEntry(n).catch(() => {});
+    for await (const [n, h] of d as unknown as AsyncIterable<[string, FileSystemFileHandle]>)
+      if (!used.has(n) && now - (await h.getFile()).lastModified > DAY) names.push(n);
+    for (const n of names) await d.removeEntry(n).catch(() => {});
   } catch {
     // Nothing to prune.
   }

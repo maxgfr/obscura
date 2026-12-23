@@ -1,10 +1,10 @@
 /** Scenes and layers of the active scene. */
 import type { JSX, TargetedEvent } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { canCaptureScreen } from "../../capture/capture";
 import { storeImage } from "../../studio/assets";
 import { captures, engine } from "../../studio/engine";
-import { type LayerKind, LIMITS } from "../../studio/scene";
+import { type Layer, type LayerKind, LIMITS } from "../../studio/scene";
 import {
   activeScene,
   addLayer,
@@ -16,12 +16,28 @@ import {
   moveLayer,
   removeLayer,
   removeScene,
+  replaceDoc,
   selected,
   setLayer,
   update,
 } from "../../studio/store";
 import { toast } from "../toast";
 import { Icon, KIND_ICON } from "./Icons";
+
+/** Runs a removal, with a way back for a few seconds (and Ctrl+Z after that). */
+function undoable(text: string, remove: () => void): void {
+  const before = doc.value;
+  remove();
+  if (doc.value !== before)
+    toast(text, "info", {
+      label: "Undo",
+      run: () => replaceDoc({ ...before, canvas: doc.value.canvas }),
+    });
+}
+
+export function removeWithUndo(l: Layer): void {
+  undoable(`Removed ${l.name || "the source"}.`, () => removeLayer(l.id));
+}
 
 export function ScenesPanel(): JSX.Element {
   const d = doc.value;
@@ -56,7 +72,7 @@ export function ScenesPanel(): JSX.Element {
                 onKeyDown={(e) => (e.key === "Enter" || e.key === "Escape") && setEditing(null)}
                 onInput={(e) => {
                   const name = e.currentTarget.value;
-                  update((x) => mapScene(x, s.id, (sc) => ({ ...sc, name })));
+                  update((x) => mapScene(x, s.id, (sc) => ({ ...sc, name })), `name:${s.id}`);
                 }}
               />
             ) : (
@@ -97,7 +113,11 @@ export function ScenesPanel(): JSX.Element {
                 aria-label={`Delete ${s.name}`}
                 title="Delete"
                 disabled={d.scenes.length <= 1}
-                onClick={() => update((x) => removeScene(x, s.id))}
+                onClick={() =>
+                  undoable(`Removed ${s.name || "the scene"}.`, () =>
+                    update((x) => removeScene(x, s.id)),
+                  )
+                }
               >
                 <Icon name="trash" size={15} />
               </button>
@@ -123,6 +143,38 @@ export function LayersPanel(): JSX.Element {
   const scene = activeScene.value;
   const [menu, setMenu] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const items = () =>
+    [...(wrap.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [])].filter(
+      (b) => !b.disabled,
+    );
+  // The menu takes the focus, and closes on a click anywhere else.
+  useEffect(() => {
+    if (!menu) return;
+    items()[0]?.focus();
+    const away = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [menu]);
+  const onMenuKey = (e: KeyboardEvent) => {
+    if (e.key === "Tab") return setMenu(false);
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      setMenu(false);
+      wrap.current?.querySelector("button")?.focus();
+      return;
+    }
+    const all = items();
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    // Not the selected layer's arrows.
+    e.preventDefault();
+    e.stopPropagation();
+    all[(to + all.length) % all.length]?.focus();
+  };
   const live = new Set(captures.value.map((c) => c.source));
   const full = scene.layers.length >= LIMITS.layers;
 
@@ -167,7 +219,7 @@ export function LayersPanel(): JSX.Element {
     <section class="panel" aria-labelledby="layers-title">
       <header class="panel-head">
         <h2 id="layers-title">Sources</h2>
-        <div class="menu-wrap">
+        <div class="menu-wrap" ref={wrap}>
           <button
             type="button"
             class="icon-btn"
@@ -182,7 +234,7 @@ export function LayersPanel(): JSX.Element {
             <Icon name="plus" />
           </button>
           {menu && (
-            <div class="menu" role="menu" onKeyDown={(e) => e.key === "Escape" && setMenu(false)}>
+            <div class="menu" role="menu" onKeyDown={onMenuKey}>
               {ADDABLE.map((a) => (
                 <button
                   key={a.kind}
@@ -270,7 +322,7 @@ export function LayersPanel(): JSX.Element {
                     class="icon-btn sm"
                     aria-label={`Remove ${l.name}`}
                     title="Remove"
-                    onClick={() => removeLayer(l.id)}
+                    onClick={() => removeWithUndo(l)}
                     data-testid={`remove-${l.kind}`}
                   >
                     <Icon name="trash" size={15} />
