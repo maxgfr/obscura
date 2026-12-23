@@ -1,5 +1,5 @@
 /** Saving a recording where the user picks, and saying so when it did not work. */
-import { markSaved, saveFile } from "../record/storage";
+import { isUnsaved, markSaved, saveFile } from "../record/storage";
 import { toast } from "./toast";
 
 export function saveProblem(err: unknown): string {
@@ -14,9 +14,19 @@ export function saveProblem(err: unknown): string {
 export async function saveOut(name: string, get: () => Promise<File> | File): Promise<void> {
   try {
     const res = await saveFile(await get());
-    if (res === "cancelled") return;
-    markSaved(name);
-    if (res === "saved") toast("Saved.");
+    if (res === "saved") {
+      markSaved(name);
+      toast("Saved.");
+    } else if (res === "downloaded" && isUnsaved(name))
+      // The browser does not tell whether a download was cancelled: only the user knows.
+      toast(
+        "Is the file in your downloads? Until you say so, closing this tab asks first.",
+        "info",
+        {
+          label: "It is saved",
+          run: () => markSaved(name),
+        },
+      );
   } catch (err) {
     toast(saveProblem(err), "error");
   }

@@ -191,6 +191,11 @@ function memoryChanged(): void {
   unsavedInMemory.value = [...inMemory.values()].some((r) => !r.saved);
 }
 
+/** Only in memory, and the user has no copy as far as is known. */
+export function isUnsaved(name: string): boolean {
+  return inMemory.get(name)?.saved === false;
+}
+
 /** The user has their copy of this recording. */
 export function markSaved(name: string): void {
   const r = inMemory.get(name);
