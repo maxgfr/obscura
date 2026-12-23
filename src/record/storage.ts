@@ -5,10 +5,11 @@
  * browser has no OPFS (some private modes), they stay in memory until saved.
  * Nothing is ever uploaded.
  *
- * The live site shares its origin (maxgfr.github.io) with other projects, and
- * OPFS belongs to the origin, not the path: every folder obscura keeps lives
- * under its own `obscura/` folder, never at the top where another site's
- * folder of the same name could be.
+ * OPFS belongs to the origin, not the path. The site has its own domain, but a
+ * copy of it may share one with other projects, as its first address did
+ * (maxgfr.github.io): every folder obscura keeps lives under its own
+ * `obscura/` folder, never at the top where another site's folder of the same
+ * name could be.
  */
 import { signal } from "@preact/signals";
 import { trustedScriptUrl } from "../security";

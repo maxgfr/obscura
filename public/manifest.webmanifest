@@ -2,7 +2,7 @@
   "name": "obscura",
   "short_name": "obscura",
   "description": "A light, private recording studio in your browser. Nothing is uploaded.",
-  "id": "/obscura/",
+  "id": "/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

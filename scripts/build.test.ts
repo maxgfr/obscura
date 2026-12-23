@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { auditHtml, type BuildResult, build, CSP, LAZY_DIR, LIVE_CSP } from "./build";
+import { auditHtml, type BuildResult, build, CSP, LAZY_DIR, LIVE_CSP, MOVE_PAGE } from "./build";
 import { BUDGET_GZIP, initialScripts } from "./check-size";
 
 let out: BuildResult;
@@ -86,6 +86,12 @@ describe("build output", () => {
     for (const f of noise) expect(sw).not.toContain(f);
   });
 
+  test("the page that copies data from the first address is published, and never cached", () => {
+    expect(existsSync(join(dir, MOVE_PAGE))).toBe(true);
+    expect(read(MOVE_PAGE)).toContain("default-src 'none'");
+    expect(read("sw.js")).not.toContain(`./${MOVE_PAGE}`);
+  });
+
   test("the manifest is installable and its icons exist", () => {
     const m = JSON.parse(read("manifest.webmanifest")) as {
       display: string;
@@ -95,8 +101,8 @@ describe("build output", () => {
     };
     expect(m.display).toBe("standalone");
     expect(m.start_url).toBe("./");
-    // Resolved against the origin, which every maxgfr.github.io app shares: "./" would be theirs too.
-    expect(m.id).toBe("/obscura/");
+    // Resolved against the origin, which is obscura's own.
+    expect(m.id).toBe("/");
     expect(m.icons.some((i) => i.purpose === "maskable")).toBe(true);
     for (const i of m.icons) expect(existsSync(join(dir, i.src))).toBe(true);
   });

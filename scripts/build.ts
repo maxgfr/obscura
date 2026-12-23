@@ -1,8 +1,8 @@
 /**
  * Production build: Bun.build on the two HTML entrypoints (the studio and
- * live mode), hashed assets, relative paths (the site lives under
- * /obscura/), a CSP injected into each page, and a generated service worker
- * that precaches every hashed asset.
+ * live mode), hashed assets, relative paths (the build works at the root of a
+ * domain or in a folder), a CSP injected into each page, and a generated
+ * service worker that precaches every hashed asset.
  *
  * The recording page's CSP has no network: `connect-src 'self'` and nothing
  * else. Only live.html may open https: (WHIP) and wss: (room relays) connections. The build fails
@@ -87,6 +87,9 @@ const NOISE_FILES = {
   simd: "rnnoise_simd.wasm",
 } as const;
 
+/** Copies a visitor's data from the site's first address: not the app, so neither audited nor precached. */
+export const MOVE_PAGE = "move.html";
+
 type NoiseAssets = Record<keyof typeof NOISE_FILES, string>;
 
 async function copyNoiseAssets(outdir: string): Promise<NoiseAssets> {
@@ -122,7 +125,7 @@ export function auditHtml(html: string, page = "index.html"): void {
   for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
     const url = m[1] ?? "";
     if (/^(?:[a-z]+:)?\/\//i.test(url)) fail(`external URL in ${page}: ${url}`);
-    if (url.startsWith("/")) fail(`absolute path in ${page} (breaks the /obscura/ base): ${url}`);
+    if (url.startsWith("/")) fail(`absolute path in ${page} (breaks a build in a folder): ${url}`);
   }
 }
 
@@ -194,7 +197,7 @@ export async function build(opts: BuildOptions = {}): Promise<BuildResult> {
 
   // 5. Service worker, versioned by the content hash of everything it caches.
   const files = (await listFiles(outdir)).filter(
-    (f) => f !== "sw.js" && !f.startsWith(`${LAZY_DIR}/`),
+    (f) => f !== "sw.js" && f !== MOVE_PAGE && !f.startsWith(`${LAZY_DIR}/`),
   );
   const hash = createHash("sha256");
   for (const f of files) {

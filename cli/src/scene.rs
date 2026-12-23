@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::io::Read;
 
-pub const DEFAULT_BASE: &str = "https://maxgfr.github.io/obscura/";
+pub const DEFAULT_BASE: &str = "https://obscura.maxgfr.fr/";
 const MAX_SCENES: usize = 20;
 const MAX_LAYERS: usize = 32;
 const MAX_NAME: usize = 60;
@@ -354,8 +354,11 @@ mod tests {
         let d = default_doc().unwrap();
         validate(&d).unwrap();
         let link = encode_link(&d, DEFAULT_BASE).unwrap();
-        assert!(link.starts_with("https://maxgfr.github.io/obscura/#s="));
+        assert!(link.starts_with("https://obscura.maxgfr.fr/#s="));
         assert_eq!(decode_link(&link).unwrap(), d);
+        // A link made at the studio's first address opens too: only the fragment is read.
+        let first = encode_link(&d, "https://maxgfr.github.io/obscura/").unwrap();
+        assert_eq!(decode_link(&first).unwrap(), d);
     }
 
     #[test]

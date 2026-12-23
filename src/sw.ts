@@ -56,6 +56,8 @@ sw.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== sw.location.origin) return;
+  // Not part of the app: it copies the data kept at the site's first address, over the network.
+  if (url.pathname.endsWith("/move.html")) return;
   e.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);
