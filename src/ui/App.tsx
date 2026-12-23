@@ -2,7 +2,14 @@ import { effect } from "@preact/signals";
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isLivePage } from "../live/whip";
-import { rec, recordings, refreshLibrary, stopRecording, togglePause } from "../record/session";
+import {
+  cancelCountdown,
+  rec,
+  recordings,
+  refreshLibrary,
+  stopRecording,
+  togglePause,
+} from "../record/session";
 import { pruneImages } from "../studio/assets";
 import { captures, Engine, engine, renderStats, setEngine } from "../studio/engine";
 import { decodeLink } from "../studio/scene";
@@ -99,9 +106,11 @@ function useHotkeys(onNeedKey: () => void): void {
       const s = rec.value;
       if (e.key === "r" || e.key === "R") {
         if (s.kind === "recording" || s.kind === "paused") void stopRecording();
-        else record(onNeedKey);
+        else if (s.kind === "countdown") cancelCountdown();
+        else void record(onNeedKey);
       } else if (e.key === "p" || e.key === "P") togglePause();
       else if (/^[1-9]$/.test(e.key)) goToScene(Number(e.key) - 1);
+      else if (e.key === "Escape" && s.kind === "countdown") cancelCountdown();
       else if (e.key === "Escape") selected.value = null;
       else {
         const l = selectedLayer.value;
@@ -392,7 +401,7 @@ export function App(): JSX.Element {
           setSheet(null);
           setAfterKey(false);
         }}
-        {...(afterKey ? { onDone: () => record(needKey) } : {})}
+        {...(afterKey ? { onDone: () => void record(needKey) } : {})}
       />
     </div>
   );

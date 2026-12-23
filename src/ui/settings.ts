@@ -2,9 +2,14 @@
 import { effect, signal } from "@preact/signals";
 import type { Container } from "../record/recorder";
 
+export const COUNTDOWNS = [0, 3, 5, 10] as const;
+export type Countdown = (typeof COUNTDOWNS)[number];
+
 export interface Settings {
   container: Container;
   quality: "standard" | "high";
+  /** Seconds between Record and the first frame, to get ready or change window. */
+  countdown: Countdown;
   /** Seal recordings with the session passphrase (asked each session, never stored). */
   encrypt: boolean;
   /** Show a centre guide and safe areas over the preview (never recorded). */
@@ -15,6 +20,7 @@ export const SETTINGS_KEY = "obscura.settings.v1";
 export const DEFAULTS: Settings = {
   container: "mp4",
   quality: "standard",
+  countdown: 0,
   encrypt: false,
   guides: false,
 };
@@ -24,6 +30,7 @@ export function parseSettings(raw: unknown): Settings {
   return {
     container: s.container === "webm" ? "webm" : "mp4",
     quality: s.quality === "high" ? "high" : "standard",
+    countdown: COUNTDOWNS.find((n) => n === s.countdown) ?? 0,
     encrypt: s.encrypt === true,
     guides: s.guides === true,
   };

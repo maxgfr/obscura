@@ -18,7 +18,7 @@ import { engine } from "../../studio/engine";
 import { encodeLink } from "../../studio/scene";
 import { doc } from "../../studio/store";
 import { saveOut } from "../save";
-import { setSettings, settings } from "../settings";
+import { COUNTDOWNS, type Countdown, setSettings, settings } from "../settings";
 import { toast } from "../toast";
 import { Icon } from "./Icons";
 import { Sheet } from "./Sheet";
@@ -145,6 +145,22 @@ export function SettingsSheet(props: {
             >
               <option value="standard">Standard</option>
               <option value="high">High (bigger files)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Countdown</span>
+            <select
+              value={s.countdown}
+              onChange={(e) =>
+                setSettings({ countdown: Number(e.currentTarget.value) as Countdown })
+              }
+              data-testid="countdown-setting"
+            >
+              {COUNTDOWNS.map((n) => (
+                <option key={n} value={n}>
+                  {n ? `${n} seconds` : "None"}
+                </option>
+              ))}
             </select>
           </label>
           <label class="check">

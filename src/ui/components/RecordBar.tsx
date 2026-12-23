@@ -3,11 +3,14 @@ import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { formatBytes, formatDuration } from "../../record/names";
 import {
+  cancelCountdown,
+  countIn,
   elapsed,
   lastSaved,
   rec,
   recError,
   sealKey,
+  secondsLeft,
   startRecording,
   stopRecording,
   togglePause,
@@ -28,32 +31,39 @@ export function useNow(active: boolean, ms = 500): number {
   return now;
 }
 
-export function record(onNeedKey: () => void): void {
+/** Ask for the passphrase when recordings are to be sealed and there is none yet. */
+function lacksKey(onNeedKey: () => void): boolean {
+  if (!settings.value.encrypt || sealKey.value) return false;
+  onNeedKey();
+  return true;
+}
+
+export async function record(onNeedKey: () => void): Promise<void> {
   const e = engine;
-  if (!e) return;
-  if (settings.value.encrypt && !sealKey.value) {
-    onNeedKey();
-    return;
-  }
-  void e.mixer.resume().then(() =>
-    startRecording({
-      canvas: e.canvas,
-      video: e.videoTrack,
-      audio: e.mixer.track,
-      clock: () => e.mixer.now,
-      tap: (fn) => e.mixer.tap(fn),
-      onFrame: (fn) => {
-        e.frameHook = fn;
-      },
-      size: doc.value.canvas,
-    }),
-  );
+  if (!e || lacksKey(onNeedKey)) return;
+  // Asked within the click: a browser may refuse it later.
+  const sound = e.mixer.resume();
+  if (!(await countIn(settings.value.countdown))) return;
+  await sound;
+  // Encryption may have been turned on during the countdown.
+  if (lacksKey(onNeedKey)) return;
+  await startRecording({
+    canvas: e.canvas,
+    video: e.videoTrack,
+    audio: e.mixer.track,
+    clock: () => e.mixer.now,
+    tap: (fn) => e.mixer.tap(fn),
+    onFrame: (fn) => {
+      e.frameHook = fn;
+    },
+    size: doc.value.canvas,
+  });
 }
 
 export function RecordBar(props: { onNeedKey: () => void; onPip?: () => void }): JSX.Element {
   const s = rec.value;
   const active = s.kind === "recording" || s.kind === "paused";
-  const now = useNow(active);
+  const now = useNow(active || s.kind === "countdown", active ? 500 : 100);
   const sealed = settings.value.encrypt;
   const saved = lastSaved.value;
 
@@ -85,12 +95,16 @@ export function RecordBar(props: { onNeedKey: () => void; onPip?: () => void }):
             <span class="tabular muted">{formatBytes(s.rec.bytes())}</span>
           </span>
         </>
+      ) : s.kind === "countdown" ? (
+        <button type="button" class="btn btn-rec" onClick={cancelCountdown} data-testid="countdown">
+          <span class="tabular">Starts in {secondsLeft(s, now)}</span> · Cancel
+        </button>
       ) : (
         <button
           type="button"
           class="btn btn-rec"
           disabled={s.kind !== "idle"}
-          onClick={() => record(props.onNeedKey)}
+          onClick={() => void record(props.onNeedKey)}
           data-testid="record"
         >
           <span class="rec-dot" />

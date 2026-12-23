@@ -122,3 +122,27 @@ test("sound that WebCodecs cannot record goes through another recorder, not miss
     await ctx.close();
   }
 });
+
+test("a countdown leaves time to get ready, and can be cancelled", async ({ browser }) => {
+  const { page, errors, ctx } = await studio(browser);
+  await openCaptures(page);
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("countdown-setting").selectOption("3");
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("record").click();
+  await expect(page.getByTestId("countdown")).toHaveText("Starts in 3 · Cancel");
+  await page.getByTestId("countdown").click();
+  await expect(page.getByTestId("record")).toHaveText("Record");
+  expect(await storedRecordings(page)).toHaveLength(0);
+
+  const started = Date.now();
+  await page.getByTestId("record").click();
+  await page.getByTestId("stop").waitFor();
+  expect(Date.now() - started).toBeGreaterThanOrEqual(3000);
+  await page.waitForTimeout(500);
+  await page.getByTestId("stop").click();
+  await page.getByTestId("saved").waitFor();
+  expect(errors).toEqual([]);
+  await ctx.close();
+});

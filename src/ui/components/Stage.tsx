@@ -5,11 +5,13 @@
  */
 import type { JSX, TargetedPointerEvent } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { rec, secondsLeft } from "../../record/session";
 import { capturable, captureErrors, captures, engine } from "../../studio/engine";
 import type { Layer, Rect } from "../../studio/scene";
 import { activeScene, doc, selected, setLayer } from "../../studio/store";
 import { settings } from "../settings";
 import { Icon } from "./Icons";
+import { useNow } from "./RecordBar";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -76,6 +78,18 @@ function hit(layers: Layer[], px: number, py: number): Layer | null {
     if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return l;
   }
   return null;
+}
+
+/** The seconds left before a recording, over the preview: never in the file. */
+function Countdown(): JSX.Element | null {
+  const s = rec.value;
+  const now = useNow(s.kind === "countdown", 100);
+  if (s.kind !== "countdown") return null;
+  return (
+    <div class="countdown tabular" aria-hidden="true">
+      {secondsLeft(s, now)}
+    </div>
+  );
 }
 
 export function Stage(props: { canvas: HTMLCanvasElement | null }): JSX.Element {
@@ -187,6 +201,7 @@ export function Stage(props: { canvas: HTMLCanvasElement | null }): JSX.Element 
               <span class="guide-safe" />
             </div>
           )}
+          <Countdown />
           {scene.layers.map((l) => {
             if (l.visible && l.kind === "guest" && l.source && !live.has(l.source)) {
               const r = l.rect;

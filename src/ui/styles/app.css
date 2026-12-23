@@ -880,6 +880,19 @@ input[type="checkbox"] {
   border: 1px dashed oklch(1 1 0 / 0.3);
 }
 
+.countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  color: white;
+  font-size: clamp(64px, 16vw, 160px);
+  font-weight: 700;
+  text-shadow: 0 2px 24px oklch(0 0 0 / 0.7);
+  pointer-events: none;
+}
+
 /* ── mixer and record bar ─────────────────────────────────────────────── */
 .mixer {
   display: flex;

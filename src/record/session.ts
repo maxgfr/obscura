@@ -18,6 +18,7 @@ import {
 
 export type RecState =
   | { kind: "idle" }
+  | { kind: "countdown"; endsAt: number }
   | { kind: "starting" }
   | {
       kind: "recording" | "paused";
@@ -108,6 +109,35 @@ export interface Program {
   tap: (fn: (b: AudioBlock) => void) => Promise<() => void>;
   onFrame: (fn: (() => void) | null) => void;
   size: { width: number; height: number; fps: number };
+}
+
+let endCountdown: ((go: boolean) => void) | null = null;
+
+/** Wait before a recording. False when it was cancelled, or when something else is under way. */
+export async function countIn(seconds: number): Promise<boolean> {
+  if (rec.value.kind !== "idle") return false;
+  if (seconds <= 0) return true;
+  recError.value = null;
+  rec.value = { kind: "countdown", endsAt: performance.now() + seconds * 1000 };
+  const go = await new Promise<boolean>((done) => {
+    const timer = setTimeout(done, seconds * 1000, true);
+    endCountdown = (go) => {
+      clearTimeout(timer);
+      done(go);
+    };
+  });
+  endCountdown = null;
+  rec.value = { kind: "idle" };
+  return go;
+}
+
+export function cancelCountdown(): void {
+  endCountdown?.(false);
+}
+
+/** Whole seconds left before the recording starts, never 0 while it is still to come. */
+export function secondsLeft(s: RecState, now: number): number {
+  return s.kind === "countdown" ? Math.max(1, Math.ceil((s.endsAt - now) / 1000)) : 0;
 }
 
 export async function startRecording(p: Program): Promise<void> {

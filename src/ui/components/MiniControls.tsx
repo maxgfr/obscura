@@ -7,7 +7,14 @@
 import type { JSX } from "preact";
 import { render } from "preact";
 import { formatDuration } from "../../record/names";
-import { elapsed, rec, stopRecording, togglePause } from "../../record/session";
+import {
+  cancelCountdown,
+  elapsed,
+  rec,
+  secondsLeft,
+  stopRecording,
+  togglePause,
+} from "../../record/session";
 import { Icon } from "./Icons";
 import { record, useNow } from "./RecordBar";
 
@@ -23,7 +30,7 @@ export function pipSupported(): boolean {
 function Mini(props: { onNeedKey: () => void }): JSX.Element {
   const s = rec.value;
   const active = s.kind === "recording" || s.kind === "paused";
-  const now = useNow(active);
+  const now = useNow(active || s.kind === "countdown", active ? 500 : 100);
   return (
     <div class="mini">
       {active ? (
@@ -44,12 +51,16 @@ function Mini(props: { onNeedKey: () => void }): JSX.Element {
             <Icon name="stop" size={15} /> Stop
           </button>
         </>
+      ) : s.kind === "countdown" ? (
+        <button type="button" class="btn btn-rec sm" onClick={cancelCountdown}>
+          <span class="tabular">Starts in {secondsLeft(s, now)}</span> · Cancel
+        </button>
       ) : (
         <button
           type="button"
           class="btn btn-rec sm"
           disabled={s.kind !== "idle"}
-          onClick={() => record(props.onNeedKey)}
+          onClick={() => void record(props.onNeedKey)}
         >
           <span class="rec-dot" /> Record
         </button>
