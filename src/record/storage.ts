@@ -317,6 +317,13 @@ export async function migrateLegacyDir(
 }
 
 /**
+ * A file an earlier version recorded, finished or not, or its done marker.
+ * Another app of this origin may use an `obscura-` name too: the whole name
+ * has to be one that recordings had.
+ */
+const RECORDED = /^obscura-\d{8}-\d{6}\.(mp4|webm)(\.obscura)?(\.part(\.done)?)?$/;
+
+/**
  * Bookkeeping nobody will use: a done marker whose recording is gone, and an
  * empty file left by a recording that failed to start (older than a minute,
  * as one that has only just started is empty too). Interrupted recordings
@@ -341,7 +348,7 @@ let prepared: Promise<void> | null = null;
 /** Once per page: brings recordings from the old folder, and drops orphaned bookkeeping. */
 function prepare(): Promise<void> {
   prepared ??= (async () => {
-    await migrateLegacyDir(DIR, (n) => n.startsWith("obscura-")).catch(() => {});
+    await migrateLegacyDir(DIR, (n) => RECORDED.test(n)).catch(() => {});
     const dir = await recordingsDir();
     const files: { name: string; size: number; modified: number }[] = [];
     for await (const [n, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type * as StorageModule from "./storage";
 import {
   appDir,
   deleteRecording,
@@ -152,6 +153,27 @@ describe("OPFS folders on a shared origin", () => {
     const kept = await (await appDir("recordings")).getFileHandle("obscura-1.mp4");
     expect(await (await kept.getFile()).text()).toBe("new");
     expect((await root.getDirectoryHandle("recordings")).names()).toEqual(["obscura-1.mp4"]);
+  });
+
+  test("another app's files stay in the old folder, whatever they are called", async () => {
+    const root = new FakeDir();
+    const legacy = await root.getDirectoryHandle("recordings", { create: true });
+    legacy
+      .file("obscura-export.done", "another app's work")
+      .file("obscura-notes.mp4", "another app's film")
+      .file("obscura-20261021-090507.mp4.part", "ours")
+      .file("obscura-20261021-090507.mp4.part.done", "");
+    useRoot(root);
+    // A module of its own: the old folder is looked at once per page.
+    const page = (await import(`./storage.ts?page=${crypto.randomUUID()}`)) as typeof StorageModule;
+
+    const listed = await page.listRecordings();
+
+    expect(listed.map((r) => r.name)).toEqual(["obscura-20261021-090507.mp4.part"]);
+    expect(legacy.names()).toEqual(["obscura-export.done", "obscura-notes.mp4"]);
+    expect(await (await (await legacy.getFileHandle("obscura-export.done")).getFile()).text()).toBe(
+      "another app's work",
+    );
   });
 
   test("copies then deletes where the browser cannot move", async () => {
