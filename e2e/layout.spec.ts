@@ -9,6 +9,10 @@ test("fits the viewport and stays usable", async ({ browser }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   await expect(page.getByTestId("record")).toBeVisible();
   await expect(page.getByTestId("stage")).toBeVisible();
+  // Buttons that lose their text for lack of room keep their name.
+  await expect(page.getByRole("link", { name: "Go live" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Share layout" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recordings" })).toBeVisible();
   // The preview never spills out of its area.
   const stage = await page.getByTestId("stage").boundingBox();
   const frame = await page.locator(".stage-frame").boundingBox();
