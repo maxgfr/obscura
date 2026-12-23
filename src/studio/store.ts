@@ -29,6 +29,15 @@ export const saveFailed = signal(false);
 
 /** What is in localStorage, as last read or written by this page. */
 let stored: string | null = null;
+/** A saved layout that cannot be read and has no copy yet: not to be written over. */
+let onlyCopy: string | null = null;
+
+/** Puts it aside; throws when there is no room to. */
+function putAside(): void {
+  if (onlyCopy === null) return;
+  globalThis.localStorage?.setItem(UNREADABLE_KEY, onlyCopy);
+  onlyCopy = null;
+}
 
 function load(): StudioDoc {
   let raw: string | null = null;
@@ -43,10 +52,11 @@ function load(): StudioDoc {
     // Start over rather than run on bad data, but do not write over it.
     if (raw) {
       unreadable.value = true;
+      onlyCopy = raw;
       try {
-        globalThis.localStorage?.setItem(UNREADABLE_KEY, raw);
+        putAside();
       } catch {
-        // No room for a copy.
+        // No room for a copy: it stays where it is, and nothing is saved over it.
       }
     }
   }
@@ -78,6 +88,7 @@ export function flush(): void {
   const json = JSON.stringify(doc.peek());
   if (json === stored) return;
   try {
+    putAside();
     globalThis.localStorage?.setItem(STORAGE_KEY, json);
     stored = json;
     saveFailed.value = false;
@@ -107,9 +118,13 @@ export function adoptSaved(raw: string): void {
   try {
     next = readSaved(raw);
   } catch {
-    return; // from a newer version of the page: this one keeps its own
+    // From a newer version of the page: this one keeps its own, and that one is put aside
+    // before anything is saved over it.
+    onlyCopy = raw;
+    return;
   }
   stored = raw;
+  onlyCopy = null;
   adopted = onScene(next, activeScene.peek().id);
   past.length = future.length = 0;
   doc.value = adopted;

@@ -4,13 +4,17 @@ import type * as Store from "./store";
 
 /** The studio as it starts on a page whose localStorage holds `saved`. */
 let pages = 0;
-async function start(saved: string | null) {
+async function start(saved: string | null, room = Number.POSITIVE_INFINITY) {
   const data = new Map<string, string>();
   if (saved !== null) data.set("obscura.studio.v1", saved);
   Object.defineProperty(globalThis, "localStorage", {
     value: {
       getItem: (k: string) => data.get(k) ?? null,
-      setItem: (k: string, v: string) => void data.set(k, v),
+      setItem: (k: string, v: string) => {
+        const others = [...data].filter(([x]) => x !== k).reduce((n, [, x]) => n + x.length, 0);
+        if (others + v.length > room) throw new DOMException("full", "QuotaExceededError");
+        data.set(k, v);
+      },
     },
     configurable: true,
   });
@@ -48,6 +52,16 @@ describe("the saved layout", () => {
     expect(store.doc.value.scenes[0]?.name).toBe("Screen + camera");
     await Bun.sleep(300);
     expect([...data.values()]).toContain(newer);
+  });
+
+  test("one that cannot be read nor copied, for lack of room, stays where it is", async () => {
+    const newer = JSON.stringify({ ...mine(), v: 2, more: "x".repeat(5000) });
+    // Room for it, or for a smaller one in its place, not for a copy of it.
+    const { store, data } = await start(newer, newer.length + 100);
+    store.addScene();
+    await Bun.sleep(300);
+    expect(data.get("obscura.studio.v1")).toBe(newer);
+    expect(store.saveFailed.value).toBe(true);
   });
 
   test("an edit from another tab is taken, and this tab keeps its scene", async () => {

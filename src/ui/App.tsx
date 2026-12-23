@@ -166,7 +166,7 @@ function useSavedLayout(): void {
   useEffect(() => {
     if (unreadable.value)
       toast(
-        "Your saved layout could not be read, so this is a new one. The old one was put aside, not erased.",
+        "Your saved layout could not be read, so this is a new one. The old one is kept, not erased.",
         "error",
       );
     else {
