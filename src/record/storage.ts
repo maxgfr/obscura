@@ -235,6 +235,22 @@ export function hasOpfs(): boolean {
   return typeof navigator !== "undefined" && typeof navigator.storage?.getDirectory === "function";
 }
 
+/** The first of `name(1)`, `name(2)`… that no recording has, so that none is written over. */
+export async function freeName(name: (n: number) => string): Promise<string> {
+  const taken = new Set(inMemory.keys());
+  if (hasOpfs())
+    try {
+      const dir = await recordingsDir();
+      for await (const [n] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>)
+        taken.add(n.endsWith(PART) ? n.slice(0, -PART.length) : n);
+    } catch {
+      // No private storage after all: the recording will be in memory too.
+    }
+  let n = 1;
+  while (taken.has(name(n))) n++;
+  return name(n);
+}
+
 /** OPFS when it works, memory otherwise. `name` is the in-progress (.part) name. */
 export async function openSink(name: string, mime: string): Promise<Sink> {
   if (hasOpfs()) {

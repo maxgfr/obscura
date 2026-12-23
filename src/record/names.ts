@@ -6,8 +6,9 @@ export function stamp(d: Date): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
 
-export function recordingName(d: Date, ext: "mp4" | "webm", sealed: boolean): string {
-  return `obscura-${stamp(d)}.${ext}${sealed ? ".obscura" : ""}`;
+/** `n`: which recording of that second it is (the clocks going back give an hour twice, too). */
+export function recordingName(d: Date, ext: "mp4" | "webm", sealed: boolean, n = 1): string {
+  return `obscura-${stamp(d)}${n > 1 ? `-${n}` : ""}.${ext}${sealed ? ".obscura" : ""}`;
 }
 
 export function formatBytes(n: number): string {

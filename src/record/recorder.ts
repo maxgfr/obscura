@@ -26,7 +26,7 @@ import type { AudioBlock } from "../audio/mixer";
 import type { SealKey } from "../crypto/stream";
 import { recordingName } from "./names";
 import { appendOnlyStream, createPipeline, type Pipeline } from "./pipeline";
-import { openSink, PART, type Saved, type Sink } from "./storage";
+import { freeName, openSink, PART, type Saved, type Sink } from "./storage";
 
 export type Container = "mp4" | "webm";
 
@@ -103,7 +103,8 @@ async function finishing(sink: Sink, name: string, work: () => Promise<Saved>): 
 }
 
 async function startWebCodecs(o: RecordOptions, codec: VideoCodec, sealed: boolean) {
-  const name = recordingName(new Date(), o.container, sealed);
+  const now = new Date();
+  const name = await freeName((n) => recordingName(now, o.container, sealed, n));
   const mime = o.container === "mp4" ? "video/mp4" : "video/webm";
   const sink = await openSink(`${name}${PART}`, sealed ? "application/octet-stream" : mime);
   try {
@@ -264,7 +265,8 @@ async function startMediaRecorder(o: RecordOptions, sealed: boolean): Promise<Re
   if (typeof MediaRecorder === "undefined") throw new Error("this browser cannot record video");
   const pick = pickRecorderMime((m) => MediaRecorder.isTypeSupported(m), o.container);
   if (!pick) throw new Error("this browser cannot record video");
-  const name = recordingName(new Date(), pick.container, sealed);
+  const now = new Date();
+  const name = await freeName((n) => recordingName(now, pick.container, sealed, n));
   const mime = pick.container === "mp4" ? "video/mp4" : "video/webm";
   const sink = await openSink(`${name}${PART}`, sealed ? "application/octet-stream" : mime);
   try {
