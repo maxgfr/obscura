@@ -89,3 +89,36 @@ test("records WebM when chosen", async ({ browser }) => {
   expect(errors).toEqual([]);
   await ctx.close();
 });
+
+test("sound that WebCodecs cannot record goes through another recorder, not missing", async ({
+  browser,
+}) => {
+  const broken = [
+    () => Object.defineProperty(window, "AudioEncoder", { value: undefined }),
+    () => {
+      const add = AudioWorklet.prototype.addModule;
+      AudioWorklet.prototype.addModule = function (url, o) {
+        return String(url).includes("tap")
+          ? Promise.reject(new Error("blocked"))
+          : add.call(this, url, o);
+      };
+    },
+  ];
+  for (const breakIt of broken) {
+    const { page, errors, ctx } = await studio(browser);
+    await page.addInitScript(breakIt);
+    await page.reload();
+    await page.getByTestId("record").click();
+    await page.getByTestId("stop").waitFor();
+    // It is given the mixer's track; WebCodecs would name its video codec here.
+    await expect(page.getByTestId("recbar")).toContainText("MediaRecorder");
+    await page.waitForTimeout(1500);
+    await page.getByTestId("stop").click();
+    await page.getByTestId("saved").waitFor();
+    const files = await storedRecordings(page);
+    expect(files).toHaveLength(1);
+    expect(files[0]?.size).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }
+});

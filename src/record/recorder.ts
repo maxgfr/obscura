@@ -9,6 +9,7 @@
  * mixer tracks. Loaded on the first recording only, precached for offline use.
  */
 import {
+  type AudioCodec,
   AudioSample,
   AudioSampleSource,
   CanvasSource,
@@ -86,10 +87,21 @@ export async function startRecording(o: RecordOptions): Promise<Recording> {
       frameRate: o.fps,
     });
     debug("video codec", codec);
-    if (codec) return startWebCodecs(o, codec, sealed);
+    if (codec)
+      try {
+        return await startWebCodecs(o, codec, sealed);
+      } catch (err) {
+        if (!(err instanceof NoSound)) throw err;
+        debug("no sound with WebCodecs", err.message);
+      }
   }
   debug("falling back to MediaRecorder");
   return startMediaRecorder(o, sealed);
+}
+
+/** WebCodecs cannot record the sound here; MediaRecorder, which has its own encoders, may. */
+class NoSound extends Error {
+  override name = "NoSound";
 }
 
 /** A file that cannot be finished is kept as far as it went, and never left locked. */
@@ -103,12 +115,18 @@ async function finishing(sink: Sink, name: string, work: () => Promise<Saved>): 
 }
 
 async function startWebCodecs(o: RecordOptions, codec: VideoCodec, sealed: boolean) {
+  const acodec = await getFirstEncodableAudioCodec(
+    o.container === "mp4" ? ["aac", "opus"] : ["opus"],
+    { numberOfChannels: 2, sampleRate: 48_000 },
+  );
+  debug("audio codec", acodec);
+  if (!acodec) throw new NoSound("no audio encoder");
   const now = new Date();
   const name = await freeName((n) => recordingName(now, o.container, sealed, n));
   const mime = o.container === "mp4" ? "video/mp4" : "video/webm";
   const sink = await openSink(`${name}${PART}`, sealed ? "application/octet-stream" : mime);
   try {
-    return await recordWebCodecs(o, codec, name, sink, mime);
+    return await recordWebCodecs(o, codec, acodec, name, sink, mime);
   } catch (err) {
     // A start that fails leaves no empty file, and no worker holding one open.
     await sink.abort();
@@ -119,6 +137,7 @@ async function startWebCodecs(o: RecordOptions, codec: VideoCodec, sealed: boole
 async function recordWebCodecs(
   o: RecordOptions,
   codec: VideoCodec,
+  acodec: AudioCodec,
   name: string,
   sink: Sink,
   mime: string,
@@ -137,13 +156,8 @@ async function recordWebCodecs(
     sizeChangeBehavior: "contain",
   });
   output.addVideoTrack(video, { frameRate: o.fps });
-  const acodec = await getFirstEncodableAudioCodec(
-    o.container === "mp4" ? ["aac", "opus"] : ["opus"],
-    { numberOfChannels: 2, sampleRate: 48_000 },
-  );
-  const audio = acodec ? new AudioSampleSource({ codec: acodec, quality }) : null;
-  debug("audio codec", acodec);
-  if (audio) output.addAudioTrack(audio);
+  const audio = new AudioSampleSource({ codec: acodec, quality });
+  output.addAudioTrack(audio);
 
   let fail: (e: unknown) => void = () => {};
   const failed = new Promise<never>((_, reject) => {
@@ -152,10 +166,9 @@ async function recordWebCodecs(
   // Swallowed here, observed by the caller through `failed`.
   failed.catch(() => {});
 
-  await output.start();
-
   // One time base: the audio clock, minus time spent paused.
-  const t0 = o.clock();
+  let t0 = 0;
+  let started = false;
   let pausedTotal = 0;
   let pausedAt: number | null = null;
   let stopped = false;
@@ -175,37 +188,45 @@ async function recordWebCodecs(
         pendingFrame = null;
       });
   };
-  o.onFrame(frame);
 
   let audioChain = Promise.resolve();
   let audioEnd = 0;
-  const untap = audio
-    ? await o
-        .tap((b) => {
-          if (stopped || pausedAt !== null) return;
-          const ts = at(b.time);
-          // Blocks from before the start, or from a pause that has just ended, would overlap.
-          if (ts < audioEnd - 0.001) return;
-          audioEnd = ts + b.frames / b.sampleRate;
-          const sample = new AudioSample({
-            data: b.data,
-            format: "f32-planar",
-            numberOfChannels: 2,
-            sampleRate: b.sampleRate,
-            timestamp: ts,
-          });
-          audioChain = audioChain
-            .then(() => audio.add(sample))
-            .catch(fail)
-            .finally(() => sample.close());
-        })
-        .catch(() => null)
-    : null;
+  const untap = await o
+    .tap((b) => {
+      if (!started || stopped || pausedAt !== null) return;
+      const ts = at(b.time);
+      // Blocks from before the start, or from a pause that has just ended, would overlap.
+      if (ts < audioEnd - 0.001) return;
+      audioEnd = ts + b.frames / b.sampleRate;
+      const sample = new AudioSample({
+        data: b.data,
+        format: "f32-planar",
+        numberOfChannels: 2,
+        sampleRate: b.sampleRate,
+        timestamp: ts,
+      });
+      audioChain = audioChain
+        .then(() => audio.add(sample))
+        .catch(fail)
+        .finally(() => sample.close());
+    })
+    .catch((err: unknown) => {
+      throw new NoSound(String(err));
+    });
+  try {
+    await output.start();
+  } catch (err) {
+    untap();
+    throw err;
+  }
+  t0 = o.clock();
+  started = true;
+  o.onFrame(frame);
 
   const halt = async () => {
     stopped = true;
     o.onFrame(null);
-    untap?.();
+    untap();
     await pendingFrame;
     await audioChain;
   };
