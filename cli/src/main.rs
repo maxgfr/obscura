@@ -4,6 +4,7 @@
 
 mod container;
 mod kdf;
+mod output;
 mod scene;
 mod seal;
 #[cfg(test)]
@@ -12,12 +13,13 @@ mod vectors;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::json;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Cursor, Read, Write};
+use std::fs::{self, File};
+use std::io::{self, BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 use container::Kind;
+use output::Output;
 use seal::{Header, Outcome};
 
 #[derive(Parser)]
@@ -130,21 +132,12 @@ impl Pass {
     }
 }
 
-fn create(path: &Path, force: bool) -> Result<File> {
-    let mut o = OpenOptions::new();
-    o.write(true);
-    if force {
-        o.create(true).truncate(true);
-    } else {
-        o.create_new(true);
+/// The input is read while the output is written: they cannot be one file, even with --force.
+fn refuse_same(input: &Path, output: &Path) -> Result<()> {
+    if output::same_file(input, output) {
+        bail!("{} is the input itself: choose another output", output.display());
     }
-    o.open(path).with_context(|| {
-        if path.exists() && !force {
-            format!("{} exists (use --force to overwrite)", path.display())
-        } else {
-            format!("cannot write {}", path.display())
-        }
-    })
+    Ok(())
 }
 
 fn mime_for(path: &Path) -> &'static str {
@@ -178,36 +171,26 @@ fn decrypt(input: &Path, output: Option<PathBuf>, partial: bool, force: bool, pa
     );
     let (header, raw) = Header::read(&mut r)?;
     let out_path = output.unwrap_or_else(|| decrypt_target(input, &header.mime));
+    refuse_same(input, &out_path)?;
     let passphrase = pass.get(false)?;
     eprintln!("deriving the key (Argon2id, {} MiB)…", seal::KDF_COSTS.m_cost / 1024);
     let key = seal::derive(&passphrase, &header)?;
-    let file = create(&out_path, force)?;
-    let mut w = BufWriter::with_capacity(1 << 20, file);
-    let res = seal::open(&mut r, &mut w, &header, &raw, &key, partial).and_then(|rep| {
-        w.flush()?;
-        Ok(rep)
-    });
-    match res {
-        Ok(rep) => {
-            if rep.outcome == Outcome::Truncated {
-                eprintln!(
-                    "warning: the recording was cut short; recovered {} bytes. Run `obscura repair` on the output if it does not play.",
-                    rep.plaintext
-                );
-            }
-            println!("{}", out_path.display());
-            Ok(())
-        }
-        Err(e) => {
-            drop(w);
-            let _ = fs::remove_file(&out_path);
-            Err(e)
-        }
+    let mut w = Output::create(&out_path, force)?;
+    let rep = seal::open(&mut r, &mut w, &header, &raw, &key, partial)?;
+    w.finish()?;
+    if rep.outcome == Outcome::Truncated {
+        eprintln!(
+            "warning: the recording was cut short; recovered {} bytes. Run `obscura repair` on the output if it does not play.",
+            rep.plaintext
+        );
     }
+    println!("{}", out_path.display());
+    Ok(())
 }
 
 fn encrypt(input: &Path, output: Option<PathBuf>, force: bool, pass: &Pass) -> Result<()> {
     let out_path = output.unwrap_or_else(|| PathBuf::from(format!("{}.obscura", input.display())));
+    refuse_same(input, &out_path)?;
     let passphrase = pass.get(true)?;
     let header = Header::fresh(mime_for(input))?;
     let key = seal::derive(&passphrase, &header)?;
@@ -215,9 +198,9 @@ fn encrypt(input: &Path, output: Option<PathBuf>, force: bool, pass: &Pass) -> R
         1 << 20,
         File::open(input).with_context(|| format!("cannot open {}", input.display()))?,
     );
-    let mut w = BufWriter::with_capacity(1 << 20, create(&out_path, force)?);
+    let mut w = Output::create(&out_path, force)?;
     seal::seal(&mut r, &mut w, &key, &header)?;
-    w.flush()?;
+    w.finish()?;
     println!("{}", out_path.display());
     Ok(())
 }
@@ -321,7 +304,10 @@ fn repair(input: &Path, output: Option<PathBuf>, force: bool) -> Result<()> {
         let ext = input.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
         input.with_file_name(format!("{stem}.repaired.{ext}"))
     });
-    create(&out_path, force)?.write_all(&fixed)?;
+    // The input was read whole: repairing in place (-o the input, --force) loses nothing on the way.
+    let mut w = Output::create(&out_path, force)?;
+    w.write_all(&fixed)?;
+    w.finish()?;
     eprintln!("kept {} of {} bytes ({} fragments, {:.2} s)", fixed.len(), bytes.len(), info.fragments, info.duration);
     println!("{}", out_path.display());
     Ok(())
@@ -394,5 +380,71 @@ fn main() {
     if let Err(e) = run(Cli::parse()) {
         eprintln!("error: {e:#}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("obscura-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn pass(p: &str) -> Pass {
+        Pass { passphrase: Some(p.into()) }
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut v: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_file_is_never_written_over_itself() {
+        let dir = folder("same");
+        let clip = dir.join("clip.mp4");
+        fs::write(&clip, b"the only copy").unwrap();
+        let mut spellings = vec![clip.clone(), dir.join(".").join("clip.mp4")];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&clip, dir.join("link.mp4")).unwrap();
+            fs::hard_link(&clip, dir.join("hard.mp4")).unwrap();
+            spellings.extend([dir.join("link.mp4"), dir.join("hard.mp4")]);
+        }
+        for out in spellings {
+            assert!(encrypt(&clip, Some(out.clone()), true, &pass("p")).is_err(), "{}", out.display());
+            assert_eq!(fs::read(&clip).unwrap(), b"the only copy", "{}", out.display());
+        }
+
+        let sealed = dir.join("clip.mp4.obscura");
+        encrypt(&clip, Some(sealed.clone()), false, &pass("p")).unwrap();
+        let before = fs::read(&sealed).unwrap();
+        assert!(decrypt(&sealed, Some(sealed.clone()), false, true, &pass("p")).is_err());
+        assert_eq!(fs::read(&sealed).unwrap(), before);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_command_keeps_the_file_it_was_to_replace() {
+        let dir = folder("failed");
+        let clip = dir.join("clip.mp4");
+        fs::write(&clip, b"a clip").unwrap();
+        encrypt(&clip, None, false, &pass("right")).unwrap();
+        fs::write(&clip, b"another take").unwrap();
+        let sealed = dir.join("clip.mp4.obscura");
+
+        assert!(decrypt(&sealed, None, false, true, &pass("wrong")).is_err());
+        assert_eq!(fs::read(&clip).unwrap(), b"another take");
+        assert_eq!(names(&dir), ["clip.mp4", "clip.mp4.obscura"]);
+
+        decrypt(&sealed, None, false, true, &pass("right")).unwrap();
+        assert_eq!(fs::read(&clip).unwrap(), b"a clip");
+        assert_eq!(names(&dir), ["clip.mp4", "clip.mp4.obscura"]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
