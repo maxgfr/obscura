@@ -145,7 +145,11 @@ test("a full disk stops the recording, says so, and leaves a file that can be de
   const { page, ctx } = await studio(browser);
   await page.evaluate(() => {
     const send = Worker.prototype.postMessage;
-    Worker.prototype.postMessage = function (this: Worker, m: { op?: string; id?: number }, ...r) {
+    Worker.prototype.postMessage = function (
+      this: Worker,
+      m: { op?: string; id?: number },
+      ...r: unknown[]
+    ) {
       if (m?.op === "write" && (window as { full?: boolean }).full) {
         const data = { op: "error", id: m.id, message: "QuotaExceededError: no space" };
         queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data })));

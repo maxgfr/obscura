@@ -3,8 +3,8 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isLivePage } from "../live/whip";
 import { rec, recordings, refreshLibrary, stopRecording, togglePause } from "../record/session";
-import { captures, Engine, engine, renderStats, setEngine } from "../studio/engine";
 import { pruneImages } from "../studio/assets";
+import { captures, Engine, engine, renderStats, setEngine } from "../studio/engine";
 import { decodeLink } from "../studio/scene";
 import {
   adoptSaved,
@@ -22,6 +22,7 @@ import {
   unreadable,
   update,
 } from "../studio/store";
+import { guardLeaving, inUse } from "./busy";
 import { Icon, KIND_ICON, Logo } from "./components/Icons";
 import { Inspector } from "./components/Inspector";
 import { openMiniControls, pipSupported } from "./components/MiniControls";
@@ -38,7 +39,6 @@ import {
 } from "./components/Sheets";
 import { Stage } from "./components/Stage";
 import { Toasts } from "./components/Toasts";
-import { guardLeaving, inUse } from "./busy";
 import { applyUpdate, updateReady } from "./pwa";
 import { toast } from "./toast";
 

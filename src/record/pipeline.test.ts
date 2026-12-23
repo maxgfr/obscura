@@ -16,6 +16,7 @@ function memory(): Sink & { bytes(): Uint8Array } {
     async close(name): Promise<Saved> {
       return { name, size: 0, file: new File([], name), kind: "memory" };
     },
+    async release() {},
     async abort() {},
     bytes: () => concat(parts),
   };

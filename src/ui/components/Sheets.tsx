@@ -13,11 +13,7 @@ import {
   setPassphrase,
   storage,
 } from "../../record/session";
-import {
-  deleteRecording,
-  readRecording,
-  type StoredRecording,
-} from "../../record/storage";
+import { deleteRecording, readRecording, type StoredRecording } from "../../record/storage";
 import { engine } from "../../studio/engine";
 import { encodeLink } from "../../studio/scene";
 import { doc } from "../../studio/store";

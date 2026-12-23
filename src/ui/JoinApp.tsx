@@ -2,8 +2,8 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { captureError, openDevice } from "../capture/capture";
-import { joined } from "../live/room-state";
 import { join, joinCode, joinState, leave, pasteAnswer, readJoinLink } from "../live/join";
+import { joined } from "../live/room-state";
 import { Icon, Logo } from "./components/Icons";
 
 function Video(props: {

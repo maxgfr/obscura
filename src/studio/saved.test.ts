@@ -100,7 +100,8 @@ test("a layout too large for a link is refused by the sender, not by who receive
     d.scenes.push({
       id: `scene${d.scenes.length}`,
       name: crypto.randomUUID(),
-      layers: Array.from({ length: 30 }, () => newLayer("camera")),
+      // Names that do not compress: the link is too long, though the layout itself is not.
+      layers: Array.from({ length: 30 }, () => newLayer("camera", 1, crypto.randomUUID())),
     });
   await expect(encodeLink(d)).rejects.toThrow("too large");
 });

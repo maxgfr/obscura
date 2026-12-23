@@ -664,9 +664,7 @@ function CanvasInspector(): JSX.Element {
           max={2000}
           step={50}
           format={(v) => `${v} ms`}
-          onInput={(ms) =>
-            update((x) => ({ ...x, transition: { ...x.transition, ms } }), "fade")
-          }
+          onInput={(ms) => update((x) => ({ ...x, transition: { ...x.transition, ms } }), "fade")}
         />
       )}
     </div>

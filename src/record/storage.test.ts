@@ -206,10 +206,9 @@ describe("the library", () => {
 
   test("a recording another tab is making is not called interrupted", async () => {
     const root = new FakeDir();
-    const dir = await (await root.getDirectoryHandle("obscura", { create: true })).getDirectoryHandle(
-      "recordings",
-      { create: true },
-    );
+    const dir = await (
+      await root.getDirectoryHandle("obscura", { create: true })
+    ).getDirectoryHandle("recordings", { create: true });
     dir.file("obscura-1.mp4.part", "cut").file("obscura-2.mp4.part", "going on");
     useRoot(root);
     Object.defineProperty(navigator, "locks", {

@@ -11,7 +11,11 @@ test("breaks between words", () => {
 
 test("a word wider than the layer is broken, not cut off", () => {
   expect(wrap(measure, "録画スタジオへようこそ", 40)).toEqual(["録画スタ", "ジオへよ", "うこそ"]);
-  expect(wrap(measure, "see https://example.org", 100)).toEqual(["see https:", "//example.", "org"]);
+  expect(wrap(measure, "see https://example.org", 100)).toEqual([
+    "see https:",
+    "//example.",
+    "org",
+  ]);
   // Never in the middle of an emoji.
   expect(wrap((s) => (s ? 50 : 0), "👩‍👩‍👧👍🏽", 40)).toEqual(["👩‍👩‍👧", "👍🏽"]);
 });
