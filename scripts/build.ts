@@ -44,7 +44,6 @@ function headInject(policy: string): string {
     `<meta name="referrer" content="no-referrer" />`,
     `<meta name="color-scheme" content="dark light" />`,
     `<meta name="theme-color" content="#16141c" />`,
-    `<meta name="description" content="A light, private recording studio in your browser: scenes, screen and camera, overlays, audio mixer, encrypted recordings. Nothing is uploaded." />`,
     `<meta name="apple-mobile-web-app-capable" content="yes" />`,
     `<meta name="mobile-web-app-capable" content="yes" />`,
     `<link rel="manifest" href="./manifest.webmanifest" />`,
@@ -90,6 +89,17 @@ const NOISE_FILES = {
 /** Copies a visitor's data from the site's first address: not the app, so neither audited nor precached. */
 export const MOVE_PAGE = "move.html";
 
+/** Read by visitors and search engines before the app, never by it: published, but not precached. */
+export const SITE_FILES = [
+  "about/index.html",
+  "about/fr/index.html",
+  "robots.txt",
+  "sitemap.xml",
+  "og.png",
+];
+
+const NOT_PRECACHED = new Set(["sw.js", MOVE_PAGE, ...SITE_FILES]);
+
 type NoiseAssets = Record<keyof typeof NOISE_FILES, string>;
 
 async function copyNoiseAssets(outdir: string): Promise<NoiseAssets> {
@@ -113,16 +123,24 @@ function assertOk(result: Awaited<ReturnType<typeof Bun.build>>, what: string): 
   }
 }
 
+/** The page's own address, the only absolute one its links may name. */
+const CANONICAL = /<link rel="canonical" href="https:\/\/obscura\.maxgfr\.fr\/[^"]*"/g;
+
 /** Throws if the HTML has an inline script, inline handler or external URL. */
 export function auditHtml(html: string, page = "index.html"): void {
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
     const attrs = m[1] ?? "";
     const body = (m[2] ?? "").trim();
+    // A description for search engines: data, which no browser runs. It must be valid JSON.
+    if (attrs.trim() === 'type="application/ld+json"') {
+      JSON.parse(body);
+      continue;
+    }
     if (!/\bsrc\s*=/.test(attrs) || body.length > 0) fail(`inline <script> found in ${page}`);
   }
   if (/\son[a-z]+\s*=/i.test(html)) fail(`inline event handler found in ${page}`);
   if (/<style\b/i.test(html)) fail(`inline <style> found in ${page}`);
-  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
+  for (const m of html.replace(CANONICAL, "").matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
     const url = m[1] ?? "";
     if (/^(?:[a-z]+:)?\/\//i.test(url)) fail(`external URL in ${page}: ${url}`);
     if (url.startsWith("/")) fail(`absolute path in ${page} (breaks a build in a folder): ${url}`);
@@ -197,7 +215,7 @@ export async function build(opts: BuildOptions = {}): Promise<BuildResult> {
 
   // 5. Service worker, versioned by the content hash of everything it caches.
   const files = (await listFiles(outdir)).filter(
-    (f) => f !== "sw.js" && f !== MOVE_PAGE && !f.startsWith(`${LAZY_DIR}/`),
+    (f) => !NOT_PRECACHED.has(f) && !f.startsWith(`${LAZY_DIR}/`),
   );
   const hash = createHash("sha256");
   for (const f of files) {

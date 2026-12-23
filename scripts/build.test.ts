@@ -3,7 +3,16 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { auditHtml, type BuildResult, build, CSP, LAZY_DIR, LIVE_CSP, MOVE_PAGE } from "./build";
+import {
+  auditHtml,
+  type BuildResult,
+  build,
+  CSP,
+  LAZY_DIR,
+  LIVE_CSP,
+  MOVE_PAGE,
+  SITE_FILES,
+} from "./build";
 import { BUDGET_GZIP, initialScripts } from "./check-size";
 
 let out: BuildResult;
@@ -53,7 +62,10 @@ describe("build output", () => {
     for (const page of ["index.html", "live.html"]) {
       const html = read(page);
       expect(() => auditHtml(html, page)).not.toThrow();
-      const refs = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)].map((m) => m[1] as string);
+      const canonical = `https://obscura.maxgfr.fr/${page === "index.html" ? "" : page}`;
+      const refs = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)]
+        .map((m) => m[1] as string)
+        .filter((r) => r !== canonical);
       expect(refs.length).toBeGreaterThan(3);
       for (const r of refs) {
         expect(r.startsWith("./")).toBe(true);
@@ -90,6 +102,19 @@ describe("build output", () => {
     expect(existsSync(join(dir, MOVE_PAGE))).toBe(true);
     expect(read(MOVE_PAGE)).toContain("default-src 'none'");
     expect(read("sw.js")).not.toContain(`./${MOVE_PAGE}`);
+  });
+
+  test("each page describes itself once, and what search engines read is never cached", () => {
+    for (const page of ["index.html", "live.html"]) {
+      const html = read(page);
+      for (const tag of [/<title>/g, /name="description"/g, /rel="canonical"/g, /"og:title"/g])
+        expect(html.match(tag)).toHaveLength(1);
+    }
+    const sw = read("sw.js");
+    for (const f of SITE_FILES) {
+      expect(existsSync(join(dir, f))).toBe(true);
+      expect(sw).not.toContain(`./${f}`);
+    }
   });
 
   test("the manifest is installable and its icons exist", () => {
@@ -158,5 +183,10 @@ describe("html audit", () => {
     );
     expect(() => auditHtml('<script src="/assets/a.js"></script>')).toThrow(/absolute path/);
     expect(() => auditHtml('<script type="module" src="./a.js"></script>')).not.toThrow();
+    const canonical = (href: string) => `<link rel="canonical" href="${href}" />`;
+    expect(() => auditHtml(canonical("https://obscura.maxgfr.fr/"))).not.toThrow();
+    expect(() => auditHtml(canonical("https://example.com/"))).toThrow(/external URL/);
+    expect(() => auditHtml('<script type="application/ld+json">{}</script>')).not.toThrow();
+    expect(() => auditHtml('<script type="application/ld+json">alert(1)</script>')).toThrow();
   });
 });

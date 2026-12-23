@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://obscura.maxgfr.fr/sitemap.xml

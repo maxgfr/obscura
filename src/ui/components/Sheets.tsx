@@ -210,6 +210,10 @@ export function SettingsSheet(props: {
           <a href="https://github.com/maxgfr/obscura" rel="noopener noreferrer" target="_blank">
             Source and CLI
           </a>
+          {" · "}
+          <a href="./about/" rel="noopener noreferrer" target="_blank">
+            About obscura
+          </a>
         </p>
       </div>
     </Sheet>

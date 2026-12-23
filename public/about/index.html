@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>About obscura, a screen recorder that stays in your browser</title>
+<meta name="description" content="How obscura records a screen, a camera and a microphone to MP4 or WebM in a browser tab, where the file is kept, which browsers it needs and what it cannot do.">
+<link rel="canonical" href="https://obscura.maxgfr.fr/about/">
+<link rel="alternate" hreflang="en" href="https://obscura.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://obscura.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://obscura.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="obscura">
+<meta property="og:title" content="About obscura, a screen recorder that stays in your browser">
+<meta property="og:description" content="How obscura records a screen, a camera and a microphone to MP4 or WebM in a browser tab, where the file is kept, which browsers it needs and what it cannot do.">
+<meta property="og:url" content="https://obscura.maxgfr.fr/about/">
+<meta property="og:image" content="https://obscura.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"obscura","url":"https://obscura.maxgfr.fr/","description":"How obscura records a screen, a camera and a microphone to MP4 or WebM in a browser tab, where the file is kept, which browsers it needs and what it cannot do.","image":"https://obscura.maxgfr.fr/og.png","applicationCategory":"MultimediaApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/obscura","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../icons/icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#6353c5;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#6353c5 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../icons/icon.svg" alt="" width="40" height="40"><a class="name" href="../">obscura</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
+<main>
+<h1>A small recording studio in a browser tab</h1>
+<p>obscura records your screen, your camera and your microphone into one video, with nothing to install. You arrange what the viewer sees, press Record, and get an MP4 or WebM file. If you know OBS, the idea will be familiar: scenes made of sources, and an audio mixer underneath.</p>
+<p>It suits lessons, demos, talks and screencasts, on a computer where you cannot or do not want to install a recording program.</p>
+<p><a class="open" href="../">Open obscura</a></p>
+<h2>How a recording goes</h2>
+<p>Pick a canvas, from 720p to 1440p, wide, vertical or square. Add sources to a scene, then drag, resize and crop them in the preview. You can prepare several scenes, for instance a title, the screen with your face in a corner, and the camera alone, and switch between them with the keys 1 to 9 while you record.</p>
+<ul>
+<li>Sources: a screen, a window or a tab, a camera, a microphone, an image, text, a solid colour.</li>
+<li>A privacy mask covers part of the picture with a solid or pixelated box, and always stays on top.</li>
+<li>Every microphone and every captured sound has its own volume, mute button and meter. Noise reduction runs on your device.</li>
+<li>The layout can be shared as a link. It carries the positions, never a capture, a device name or an image.</li>
+</ul>
+<h2>Where your video goes</h2>
+<p>Nothing is uploaded. The recording page is not allowed to connect to any other site, and the browser enforces that. The file is written to the private storage of the site in your browser as it is made, so a closed tab or a crash leaves a video that plays up to the cut.</p>
+<p>From Recordings you save it wherever you want. Do it for anything you care about, because clearing the site&#x27;s data in the browser deletes what is stored there.</p>
+<p>You can also protect recordings with a passphrase. They are then encrypted on the device, and the obscura command line tool opens them. There is no way to recover a lost passphrase.</p>
+<h2>Going live</h2>
+<p>A separate page, live mode, is the only one that uses the network. You can open a room, invite up to three guests who appear on screen with their camera, and let up to eight people watch. You can also stream to a service that accepts WHIP.</p>
+<h2>What it needs, and its limits</h2>
+<p>You need a recent Chrome, Edge, Firefox or Safari with WebGL 2, and you give access to the screen, camera or microphone when the browser asks. The browser asks again for the screen each time: this cannot be saved. Once loaded, the studio also works offline.</p>
+<p>There is no direct streaming to Twitch or YouTube over RTMP, since a browser cannot open that kind of connection. There is no virtual camera, no game capture and no global keyboard shortcut either.</p>
+<h2>Questions</h2>
+<h3>Can it record the sound of my computer?</h3>
+<p>On Windows and ChromeOS, yes, when you share a whole screen and tick the sound box. On a Mac, a browser can only capture the sound of a tab.</p>
+<h3>Is there a time limit or a watermark?</h3>
+<p>No. The room left on your disk for the browser is the limit, and Settings shows it. Nothing is added to the picture.</p>
+<h3>Does it keep recording when I switch to another window?</h3>
+<p>Yes. The tab must stay open, but it does not have to be in front.</p>
+<h3>Can I edit the video afterwards?</h3>
+<p>No, obscura only records. You can pause and resume, but cutting is a job for a video editor.</p>
+<h3>Is it free?</h3>
+<p>Yes, and the source code is public under the MIT licence.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/obscura">Source code on GitHub</a>. Made by <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Other apps: <a href="https://takeone.maxgfr.fr/">takeone</a>, <a href="https://stepcast.maxgfr.fr/">stepcast</a>, <a href="https://regie.maxgfr.fr/">Regie</a>, <a href="https://veil.maxgfr.fr/">Veil</a>.</p>
+</footer>
+</body>
+</html>
