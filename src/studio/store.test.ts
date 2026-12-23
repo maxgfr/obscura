@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defaultDoc, newLayer, validateDoc } from "./scene";
+import { defaultDoc, newLayer, type StudioDoc, validateDoc } from "./scene";
 import {
   copyLayerTo,
   duplicateScene,
@@ -51,6 +51,20 @@ describe("document updates", () => {
     for (const s of d.scenes.slice(1)) d = removeScene(d, s.id);
     d = removeScene(d, d.scenes[0]?.id as string);
     expect(d.scenes).toHaveLength(1);
+  });
+
+  test("duplicating or removing another scene does not change the one shown", () => {
+    const d: StudioDoc = {
+      ...defaultDoc(),
+      scenes: ["a", "b", "c"].map((id) => ({ id, name: id, layers: [] })),
+      active: 1,
+    };
+    const shown = (x: StudioDoc) => x.scenes[x.active]?.id;
+    expect(shown(duplicateScene(d, "a"))).toBe("b");
+    expect(shown(removeScene(d, "a"))).toBe("b");
+    expect(shown(removeScene(d, "c"))).toBe("b");
+    // Removing the one shown puts the next in its place.
+    expect(shown(removeScene(d, "b"))).toBe("c");
   });
 
   test("lists capture slots", () => {

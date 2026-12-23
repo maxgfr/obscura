@@ -235,17 +235,19 @@ export function duplicateScene(d: StudioDoc, sceneId: string): StudioDoc {
   };
   const scenes = d.scenes.slice();
   scenes.splice(i + 1, 0, copy);
-  return { ...d, scenes };
+  return onScene({ ...d, scenes }, d.scenes[d.active]?.id);
 }
 
+/** The scene shown stays the one shown; when it is the one removed, the next takes its place. */
 export function removeScene(d: StudioDoc, sceneId: string): StudioDoc {
   if (d.scenes.length <= 1) return d;
   const scenes = d.scenes.filter((s) => s.id !== sceneId);
-  return { ...d, scenes, active: Math.min(d.active, scenes.length - 1) };
+  const next = { ...d, scenes, active: Math.min(d.active, scenes.length - 1) };
+  return onScene(next, d.scenes[d.active]?.id);
 }
 
 /** The document showing scene `sceneId`, when it still has it. */
-function onScene(d: StudioDoc, sceneId: string): StudioDoc {
+function onScene(d: StudioDoc, sceneId: string | undefined): StudioDoc {
   const i = d.scenes.findIndex((s) => s.id === sceneId);
   return i < 0 || i === d.active ? d : { ...d, active: i };
 }
