@@ -93,8 +93,11 @@ async function holdWake(on: boolean): Promise<void> {
   }
 }
 
-function guard(e: BeforeUnloadEvent): void {
-  e.preventDefault();
+/** Why a recording failed, in words: the browser says "QuotaExceededError" for a full disk. */
+export function reason(err: unknown): string {
+  const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  if (/QuotaExceeded/.test(text)) return "there is no room left on this device";
+  return err instanceof Error ? err.message : text;
 }
 
 export interface Program {
@@ -136,16 +139,15 @@ export async function startRecording(p: Program): Promise<void> {
       pausedMs: 0,
       pausedAt: null,
     };
-    window.addEventListener("beforeunload", guard);
     void holdWake(true);
     r.failed.catch(async (err: unknown) => {
       if (rec.value.kind !== "recording" && rec.value.kind !== "paused") return;
-      recError.value = `Recording stopped: ${err instanceof Error ? err.message : String(err)}. What was recorded is kept.`;
+      recError.value = `Recording stopped: ${reason(err)}. What was recorded is kept, under Recordings.`;
       await stopRecording();
     });
   } catch (err) {
     rec.value = { kind: "idle" };
-    recError.value = err instanceof Error ? err.message : String(err);
+    recError.value = `Could not start recording: ${reason(err)}.`;
   }
 }
 
@@ -172,9 +174,9 @@ export async function stopRecording(): Promise<void> {
   try {
     lastSaved.value = await s.rec.stop();
   } catch (err) {
-    recError.value = `Could not finish the file: ${err instanceof Error ? err.message : String(err)}. The partial recording is listed under Recordings.`;
+    // The first failure is the one to tell: this one only follows from it.
+    recError.value ??= `Could not finish the file: ${reason(err)}. The partial recording is listed under Recordings.`;
   } finally {
-    window.removeEventListener("beforeunload", guard);
     void holdWake(false);
     rec.value = { kind: "idle" };
     await refreshLibrary();

@@ -12,11 +12,10 @@ import {
   stopRecording,
   togglePause,
 } from "../../record/session";
-import { saveFile } from "../../record/storage";
 import { engine } from "../../studio/engine";
 import { doc } from "../../studio/store";
+import { saveOut } from "../save";
 import { settings } from "../settings";
-import { toast } from "../toast";
 import { Icon } from "./Icons";
 
 export function useNow(active: boolean, ms = 500): number {
@@ -131,15 +130,13 @@ export function RecordBar(props: { onNeedKey: () => void; onPip?: () => void }):
       {!active && saved && s.kind === "idle" && (
         <span class="saved" data-testid="saved">
           <span class="small">
-            Saved <strong>{saved.name.replace(/\.part$/, "")}</strong> · {formatBytes(saved.size)}
+            {saved.kind === "memory" ? "Not on disk yet: save " : "Saved "}
+            <strong>{saved.name.replace(/\.part$/, "")}</strong> · {formatBytes(saved.size)}
           </span>
           <button
             type="button"
             class="btn sm"
-            onClick={async () => {
-              const r = await saveFile(saved.file).catch(() => "cancelled" as const);
-              if (r === "saved") toast("Saved.");
-            }}
+            onClick={() => void saveOut(saved.name, () => saved.file)}
             data-testid="save-last"
           >
             <Icon name="download" size={15} /> Save…

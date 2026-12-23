@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appDir, migrateLegacyDir, moveFile, orphans } from "./storage";
+import {
+  appDir,
+  deleteRecording,
+  listRecordings,
+  migrateLegacyDir,
+  moveFile,
+  openSink,
+  orphans,
+  readRecording,
+} from "./storage";
 
 /** Just enough of OPFS for the migration: folders, files, move, remove. */
 class FakeFile {
@@ -179,5 +188,42 @@ describe("orphaned bookkeeping", () => {
 
   test("never drops an interrupted recording: it is playable", () => {
     expect(orphans([{ name: "obscura-4.mp4.part", size: 1, modified: 0 }], now)).toEqual([]);
+  });
+});
+
+describe("the library", () => {
+  test("a recording kept in memory (no private storage) is listed until deleted", async () => {
+    const sink = await openSink("obscura-1.mp4.part", "video/mp4");
+    expect(sink.kind).toBe("memory");
+    await sink.write(new Uint8Array([1, 2, 3]));
+    await sink.close("obscura-1.mp4");
+    const listed = await listRecordings();
+    expect(listed.map((r) => [r.name, r.size])).toEqual([["obscura-1.mp4", 3]]);
+    expect((await readRecording("obscura-1.mp4")).size).toBe(3);
+    await deleteRecording("obscura-1.mp4");
+    expect(await listRecordings()).toEqual([]);
+  });
+
+  test("a recording another tab is making is not called interrupted", async () => {
+    const root = new FakeDir();
+    const dir = await (await root.getDirectoryHandle("obscura", { create: true })).getDirectoryHandle(
+      "recordings",
+      { create: true },
+    );
+    dir.file("obscura-1.mp4.part", "cut").file("obscura-2.mp4.part", "going on");
+    useRoot(root);
+    Object.defineProperty(navigator, "locks", {
+      value: { query: async () => ({ held: [{ name: "obscura-recording:obscura-2.mp4.part" }] }) },
+      configurable: true,
+    });
+    try {
+      const listed = await listRecordings();
+      expect(listed.map((r) => [r.name, r.interrupted])).toEqual([
+        ["obscura-2.mp4.part", false],
+        ["obscura-1.mp4.part", true],
+      ]);
+    } finally {
+      Reflect.deleteProperty(navigator, "locks");
+    }
   });
 });

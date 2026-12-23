@@ -1,25 +1,32 @@
+import { effect } from "@preact/signals";
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { isLivePage, live } from "../live/whip";
+import { isLivePage } from "../live/whip";
 import { rec, recordings, refreshLibrary, stopRecording, togglePause } from "../record/session";
 import { captures, Engine, engine, renderStats, setEngine } from "../studio/engine";
+import { pruneImages } from "../studio/assets";
 import { decodeLink } from "../studio/scene";
 import {
+  adoptSaved,
   doc,
   goToScene,
   moveLayer,
-  removeLayer,
+  redo,
   replaceDoc,
+  STORAGE_KEY,
+  saveFailed,
   selected,
   selectedLayer,
   setLayer,
+  undo,
+  unreadable,
   update,
 } from "../studio/store";
 import { Icon, KIND_ICON, Logo } from "./components/Icons";
 import { Inspector } from "./components/Inspector";
 import { openMiniControls, pipSupported } from "./components/MiniControls";
 import { Mixer } from "./components/Mixer";
-import { LayersPanel, ScenesPanel } from "./components/Panels";
+import { LayersPanel, removeWithUndo, ScenesPanel } from "./components/Panels";
 import { RecordBar, record } from "./components/RecordBar";
 import { RoomPanel } from "./components/Room";
 import {
@@ -30,8 +37,10 @@ import {
   ShareSheet,
 } from "./components/Sheets";
 import { Stage } from "./components/Stage";
+import { Toasts } from "./components/Toasts";
+import { guardLeaving, inUse } from "./busy";
 import { applyUpdate, updateReady } from "./pwa";
-import { dismiss, toast, toasts } from "./toast";
+import { toast } from "./toast";
 
 type SheetName = "settings" | "recordings" | "share" | "passphrase" | null;
 type Tab = "scenes" | "sources" | "edit" | "audio";
@@ -66,6 +75,20 @@ function useHotkeys(onNeedKey: () => void): void {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        e.key.toLowerCase() === "z" &&
+        !document.querySelector("dialog[open]") &&
+        // In a text field, the browser undoes what was typed.
+        !t?.matches("textarea, input:not([type=range], [type=color], [type=checkbox])")
+      ) {
+        e.preventDefault();
+        const recording = rec.value.kind !== "idle";
+        if (!(e.shiftKey ? redo(recording) : undo(recording)))
+          toast(e.shiftKey ? "Nothing to redo." : "Nothing to undo.");
+        return;
+      }
+      if (
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
@@ -85,7 +108,7 @@ function useHotkeys(onNeedKey: () => void): void {
         if (!l) return;
         if (e.key === "Delete" || e.key === "Backspace") {
           e.preventDefault();
-          removeLayer(l.id);
+          removeWithUndo(l);
         } else if (e.key === "[") update((d) => moveLayer(d, l.id, -1));
         else if (e.key === "]") update((d) => moveLayer(d, l.id, +1));
         else if (e.key.startsWith("Arrow") && !l.locked) {
@@ -111,6 +134,11 @@ function useLinkImport(): void {
       if (!location.hash.startsWith("#s=")) return;
       const hash = location.hash;
       history.replaceState(null, "", location.pathname + location.search);
+      if (inUse()) {
+        // Loading it would stop the captures being recorded or streamed.
+        toast("Layout not loaded: stop recording or streaming, then open the link again.", "warn");
+        return;
+      }
       try {
         const next = await decodeLink(hash);
         const previous = doc.value;
@@ -130,6 +158,36 @@ function useLinkImport(): void {
     void read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
+  }, []);
+}
+
+/** What the saved layout went through, told once; and what another tab does to it. */
+function useSavedLayout(): void {
+  useEffect(() => {
+    if (unreadable.value)
+      toast(
+        "Your saved layout could not be read, so this is a new one. The old one was put aside, not erased.",
+        "error",
+      );
+    else {
+      const images = doc.value.scenes.flatMap((s) => s.layers.map((l) => l.image));
+      void pruneImages(new Set(images.filter((i) => i !== undefined)));
+    }
+    const stop = effect(() => {
+      if (saveFailed.value)
+        toast(
+          "Your layout is not saved: this browser's storage is full or blocked. Share layout gives a link to keep it.",
+          "error",
+        );
+    });
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY && e.newValue && !inUse()) adoptSaved(e.newValue);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      stop();
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 }
 
@@ -165,10 +223,14 @@ export function App(): JSX.Element {
         );
     });
     const onHide = () => {
-      if (rec.value.kind === "idle" && live.value.kind === "off") engine?.releaseAll();
+      if (!inUse()) engine?.releaseAll();
     };
     window.addEventListener("pagehide", onHide);
-    return () => window.removeEventListener("pagehide", onHide);
+    const unguard = guardLeaving();
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      unguard();
+    };
   }, []);
 
   const needKey = () => {
@@ -177,6 +239,7 @@ export function App(): JSX.Element {
   };
   useHotkeys(needKey);
   useLinkImport();
+  useSavedLayout();
 
   if (failure) {
     return (
@@ -250,7 +313,8 @@ export function App(): JSX.Element {
             type="button"
             class="btn sm"
             onClick={applyUpdate}
-            disabled={rec.value.kind !== "idle"}
+            disabled={inUse()}
+            title={inUse() ? "After your recording or live" : undefined}
           >
             Reload
           </button>
@@ -308,26 +372,7 @@ export function App(): JSX.Element {
         </nav>
       </main>
 
-      <div class="toasts" role="status" aria-live="polite">
-        {toasts.value.map((t) => (
-          <div key={t.id} class={`toast toast-${t.tone}`}>
-            {t.tone !== "info" && <Icon name="alert" size={16} />}
-            <span>{t.text}</span>
-            {t.action && (
-              <button
-                type="button"
-                class="btn sm"
-                onClick={() => {
-                  t.action?.run();
-                  dismiss(t.id);
-                }}
-              >
-                {t.action.label}
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
+      {sheet === null && <Toasts />}
 
       <SettingsSheet
         open={sheet === "settings"}

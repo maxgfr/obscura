@@ -2,6 +2,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { captureError, openDevice } from "../capture/capture";
+import { joined } from "../live/room-state";
 import { join, joinCode, joinState, leave, pasteAnswer, readJoinLink } from "../live/join";
 import { Icon, Logo } from "./components/Icons";
 
@@ -147,6 +148,11 @@ export function JoinApp(): JSX.Element {
   useEffect(() => {
     for (const t of media?.getAudioTracks() ?? []) t.enabled = micOn;
   }, [media, micOn]);
+
+  const inRoom = state.kind !== "idle" && state.kind !== "ended";
+  useEffect(() => {
+    joined.value = inRoom;
+  }, [inRoom]);
 
   if (!link) {
     return (

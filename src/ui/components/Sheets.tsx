@@ -5,6 +5,7 @@ import { goLive, live, stopLive } from "../../live/whip";
 import { formatBytes } from "../../record/names";
 import {
   deriving,
+  lastSaved,
   rec,
   recordings,
   refreshLibrary,
@@ -12,10 +13,15 @@ import {
   setPassphrase,
   storage,
 } from "../../record/session";
-import { deleteRecording, readRecording, saveFile } from "../../record/storage";
+import {
+  deleteRecording,
+  readRecording,
+  type StoredRecording,
+} from "../../record/storage";
 import { engine } from "../../studio/engine";
 import { encodeLink } from "../../studio/scene";
 import { doc } from "../../studio/store";
+import { saveOut } from "../save";
 import { setSettings, settings } from "../settings";
 import { toast } from "../toast";
 import { Icon } from "./Icons";
@@ -214,12 +220,27 @@ export function SettingsSheet(props: {
   );
 }
 
+/** Stable, so that a re-render does not take the focus back. */
+const focus = (el: HTMLButtonElement | null) => el?.focus();
+
 export function RecordingsSheet(props: { open: boolean; onClose: () => void }): JSX.Element {
   useEffect(() => {
     if (props.open) void refreshLibrary();
   }, [props.open]);
+  // The recording whose deletion is being confirmed.
+  const [asking, setAsking] = useState<string | null>(null);
+  useEffect(() => setAsking(null), [props.open]);
   const list = recordings.value;
-  const recordingNow = rec.value.kind !== "idle";
+  const remove = async (r: StoredRecording) => {
+    setAsking(null);
+    try {
+      await deleteRecording(r.name);
+      if (lastSaved.value?.name === r.name) lastSaved.value = null;
+    } catch {
+      toast("Could not delete it: close other obscura tabs and try again.", "warn");
+    }
+    await refreshLibrary();
+  };
   return (
     <Sheet
       open={props.open}
@@ -239,7 +260,6 @@ export function RecordingsSheet(props: { open: boolean; onClose: () => void }): 
           <ul class="files" data-testid="recordings">
             {list.map((r) => {
               const display = r.name.replace(/\.part$/, "");
-              const inProgress = recordingNow && r.interrupted;
               return (
                 <li key={r.name} class="file">
                   <div class="file-main">
@@ -248,7 +268,7 @@ export function RecordingsSheet(props: { open: boolean; onClose: () => void }): 
                     </span>
                     <span class="small muted tabular">
                       {formatBytes(r.size)} · {new Date(r.modified).toLocaleString()}
-                      {r.interrupted && !inProgress && (
+                      {r.interrupted && (
                         <span
                           class="badge badge-warn"
                           title="The tab closed or crashed during this recording"
@@ -256,43 +276,55 @@ export function RecordingsSheet(props: { open: boolean; onClose: () => void }): 
                           Interrupted — playable up to the cut
                         </span>
                       )}
-                      {inProgress && <span class="badge">Recording…</span>}
+                      {r.writing && <span class="badge">Recording…</span>}
+                      {r.memory && (
+                        <span class="badge badge-warn">In memory — save it before closing</span>
+                      )}
                     </span>
                   </div>
-                  <div class="file-actions">
-                    <button
-                      type="button"
-                      class="btn sm"
-                      disabled={inProgress}
-                      onClick={async () => {
-                        const f = await readRecording(r.name);
-                        const res = await saveFile(f).catch(() => "cancelled" as const);
-                        if (res === "saved") toast("Saved.");
-                      }}
-                      data-testid="save-recording"
-                    >
-                      <Icon name="download" size={15} /> Save…
-                    </button>
-                    <button
-                      type="button"
-                      class="icon-btn sm"
-                      disabled={inProgress}
-                      aria-label={`Delete ${display}`}
-                      title="Delete"
-                      onClick={async () => {
-                        await deleteRecording(r.name).catch(() =>
-                          toast(
-                            "Could not delete it: close other obscura tabs and try again.",
-                            "warn",
-                          ),
-                        );
-                        await refreshLibrary();
-                      }}
-                      data-testid="delete-recording"
-                    >
-                      <Icon name="trash" size={15} />
-                    </button>
-                  </div>
+                  {asking === r.name ? (
+                    <fieldset class="file-actions" aria-label={`Delete ${display}?`}>
+                      <button
+                        type="button"
+                        class="btn sm btn-danger"
+                        onClick={() => void remove(r)}
+                        data-testid="confirm-delete"
+                      >
+                        Delete for good
+                      </button>
+                      <button
+                        type="button"
+                        class="btn sm"
+                        ref={focus}
+                        onClick={() => setAsking(null)}
+                      >
+                        Keep
+                      </button>
+                    </fieldset>
+                  ) : (
+                    <div class="file-actions">
+                      <button
+                        type="button"
+                        class="btn sm"
+                        disabled={r.writing}
+                        onClick={() => void saveOut(r.name, () => readRecording(r.name))}
+                        data-testid="save-recording"
+                      >
+                        <Icon name="download" size={15} /> Save…
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-btn sm"
+                        disabled={r.writing}
+                        aria-label={`Delete ${display}`}
+                        title="Delete"
+                        onClick={() => setAsking(r.name)}
+                        data-testid="delete-recording"
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -305,14 +337,20 @@ export function RecordingsSheet(props: { open: boolean; onClose: () => void }): 
 
 export function ShareSheet(props: { open: boolean; onClose: () => void }): JSX.Element {
   const [link, setLink] = useState("");
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!props.open) return;
-    void encodeLink(doc.value).then((frag) => {
-      const u = new URL(location.href);
-      u.search = "";
-      u.hash = frag;
-      setLink(u.href);
-    });
+    setLink("");
+    setError(null);
+    encodeLink(doc.value).then(
+      (frag) => {
+        const u = new URL(location.href);
+        u.search = "";
+        u.hash = frag;
+        setLink(u.href);
+      },
+      (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
+    );
   }, [props.open]);
   return (
     <Sheet open={props.open} title="Share this layout" onClose={props.onClose} testid="share-sheet">
@@ -330,9 +368,15 @@ export function ShareSheet(props: { open: boolean; onClose: () => void }): JSX.E
           aria-label="Layout link"
           data-testid="share-link"
         />
+        {error && (
+          <p class="error small" role="alert">
+            {error}
+          </p>
+        )}
         <button
           type="button"
           class="btn btn-primary"
+          disabled={!link}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(link);

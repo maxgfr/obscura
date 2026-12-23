@@ -10,6 +10,7 @@
  * under its own `obscura/` folder, never at the top where another site's
  * folder of the same name could be.
  */
+import { signal } from "@preact/signals";
 import { trustedScriptUrl } from "../security";
 
 /** obscura's folder at the top of the origin-private file system. */
@@ -23,6 +24,8 @@ export interface Sink {
   write(data: Uint8Array): Promise<void>;
   /** Commits the file under its final name. */
   close(finalName: string): Promise<Saved>;
+  /** After a failure: keeps what was written, listed as interrupted, and lets go of it. */
+  release(finalName: string): Promise<void>;
   abort(): Promise<void>;
 }
 
@@ -41,8 +44,36 @@ type Reply =
   | { op: "aborted"; id: number }
   | { op: "error"; id: number; message: string };
 
+/**
+ * A recording being written holds a lock named after its file, which the
+ * browser drops with the tab: that is how another tab tells a recording in
+ * progress from one that was cut short.
+ */
+const LOCK = "obscura-recording:";
+
+function holdLock(name: string): () => void {
+  let release = () => {};
+  const held = new Promise<void>((ok) => {
+    release = ok;
+  });
+  navigator.locks?.request(LOCK + name, () => held).catch(() => {});
+  return release;
+}
+
+async function beingWritten(): Promise<Set<string>> {
+  try {
+    const { held = [] } = await navigator.locks.query();
+    return new Set(
+      held.flatMap((l) => (l.name?.startsWith(LOCK) ? [l.name.slice(LOCK.length)] : [])),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 class OpfsSink implements Sink {
   readonly kind = "opfs";
+  private gone = false;
   private seq = 0;
   private pending = new Map<number, { ok: (r: Reply) => void; fail: (e: Error) => void }>();
   private broken: Error | null = null;
@@ -50,6 +81,7 @@ class OpfsSink implements Sink {
   private constructor(
     private readonly worker: Worker,
     private readonly mime: string,
+    private readonly unlock: () => void,
   ) {
     worker.onmessage = (e: MessageEvent<Reply>) => {
       const r = e.data;
@@ -80,7 +112,7 @@ class OpfsSink implements Sink {
       worker.terminate();
       throw err;
     });
-    return new OpfsSink(worker, mime);
+    return new OpfsSink(worker, mime, holdLock(name));
   }
 
   /** `force`: sent even after a write failed (to release or delete the file). */
@@ -110,16 +142,20 @@ class OpfsSink implements Sink {
     } catch (err) {
       // Keep what was written (listed as interrupted), but let go of the file:
       // a handle left open would lock it until the tab closes, even against deleting.
-      await this.settle({ op: "release" });
+      await this.release();
       throw err;
     }
-    this.worker.terminate();
+    this.dismiss();
     if (r.op !== "closed") throw new Error("storage did not close");
     const dir = await recordingsDir();
     const raw = await (await dir.getFileHandle(r.name)).getFile();
     // The download is named after the final name, even when the browser could not rename.
     const file = new File([raw], finalName, { type: this.mime });
     return { name: r.name, size: r.size, file, kind: "opfs" };
+  }
+
+  async release(): Promise<void> {
+    await this.settle({ op: "release" });
   }
 
   async abort(): Promise<void> {
@@ -129,14 +165,37 @@ class OpfsSink implements Sink {
 
   /** Last message to the worker, answered or not within a few seconds, then the worker goes. */
   private async settle(msg: Record<string, unknown>): Promise<void> {
+    if (this.gone) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<void>((ok) => {
       timer = setTimeout(ok, 5000);
     });
     await Promise.race([this.call(msg, [], true).catch(() => {}), late]);
     clearTimeout(timer);
-    this.worker.terminate();
+    this.dismiss();
   }
+
+  private dismiss(): void {
+    this.gone = true;
+    this.worker.terminate();
+    this.unlock();
+  }
+}
+
+/** Recordings kept in memory (no OPFS): listed like the others, gone with the tab. */
+const inMemory = new Map<string, { file: File; interrupted: boolean; saved: boolean }>();
+/** True while closing the tab would lose a recording. */
+export const unsavedInMemory = signal(false);
+
+function memoryChanged(): void {
+  unsavedInMemory.value = [...inMemory.values()].some((r) => !r.saved);
+}
+
+/** The user has their copy of this recording. */
+export function markSaved(name: string): void {
+  const r = inMemory.get(name);
+  if (r) r.saved = true;
+  memoryChanged();
 }
 
 class MemorySink implements Sink {
@@ -150,10 +209,21 @@ class MemorySink implements Sink {
     this.size += data.length;
   }
 
-  async close(finalName: string): Promise<Saved> {
-    const file = new File(this.parts as BlobPart[], finalName, { type: this.mime });
+  private keep(name: string, interrupted: boolean): File {
+    const file = new File(this.parts as BlobPart[], name, { type: this.mime });
     this.parts = [];
+    inMemory.set(name, { file, interrupted, saved: false });
+    memoryChanged();
+    return file;
+  }
+
+  async close(finalName: string): Promise<Saved> {
+    const file = this.keep(finalName, false);
     return { name: finalName, size: this.size, file, kind: "memory" };
+  }
+
+  async release(finalName: string): Promise<void> {
+    if (this.parts.length) this.keep(finalName, true);
   }
 
   async abort(): Promise<void> {
@@ -291,6 +361,10 @@ export interface StoredRecording {
   modified: number;
   /** A crash or a closed tab cut it short; playable up to its last fragment. */
   interrupted: boolean;
+  /** Being recorded, in this tab or another. */
+  writing: boolean;
+  /** Not on disk: gone when the tab closes. */
+  memory: boolean;
   sealed: boolean;
 }
 
@@ -314,8 +388,22 @@ export function classify(
 }
 
 export async function listRecordings(): Promise<StoredRecording[]> {
+  const kept = [...inMemory].map(([name, r]) => ({
+    name,
+    size: r.file.size,
+    modified: r.file.lastModified,
+    interrupted: r.interrupted,
+    writing: false,
+    memory: true,
+    sealed: name.endsWith(".obscura"),
+  }));
+  return [...kept.reverse(), ...(await listStored().catch(() => []))];
+}
+
+async function listStored(): Promise<StoredRecording[]> {
   if (!hasOpfs()) return [];
   await prepare();
+  const busy = await beingWritten();
   const dir = await recordingsDir();
   const names: string[] = [];
   for await (const [n, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>)
@@ -327,7 +415,9 @@ export async function listRecordings(): Promise<StoredRecording[]> {
       name: c.name,
       size: f.size,
       modified: f.lastModified,
-      interrupted: c.interrupted,
+      interrupted: c.interrupted && !busy.has(c.name),
+      writing: busy.has(c.name),
+      memory: false,
       sealed: c.display.endsWith(".obscura"),
     });
   }
@@ -335,6 +425,8 @@ export async function listRecordings(): Promise<StoredRecording[]> {
 }
 
 export async function readRecording(name: string): Promise<File> {
+  const kept = inMemory.get(name);
+  if (kept) return kept.file;
   const dir = await recordingsDir();
   const raw = await (await dir.getFileHandle(name)).getFile();
   const display = name.endsWith(PART) ? name.slice(0, -PART.length) : name;
@@ -342,6 +434,10 @@ export async function readRecording(name: string): Promise<File> {
 }
 
 export async function deleteRecording(name: string): Promise<void> {
+  if (inMemory.delete(name)) {
+    memoryChanged();
+    return;
+  }
   const dir = await recordingsDir();
   await dir.removeEntry(name);
   await dir.removeEntry(`${name}${DONE}`).catch(() => {});

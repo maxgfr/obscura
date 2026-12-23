@@ -92,6 +92,16 @@ export async function startRecording(o: RecordOptions): Promise<Recording> {
   return startMediaRecorder(o, sealed);
 }
 
+/** A file that cannot be finished is kept as far as it went, and never left locked. */
+async function finishing(sink: Sink, name: string, work: () => Promise<Saved>): Promise<Saved> {
+  try {
+    return await work();
+  } catch (err) {
+    await sink.release(name);
+    throw err;
+  }
+}
+
 async function startWebCodecs(o: RecordOptions, codec: VideoCodec, sealed: boolean) {
   const name = recordingName(new Date(), o.container, sealed);
   const mime = o.container === "mp4" ? "video/mp4" : "video/webm";
@@ -214,16 +224,17 @@ async function recordWebCodecs(
       pausedTotal += o.clock() - pausedAt;
       pausedAt = null;
     },
-    async stop() {
-      debug("stop: frames up to", lastFrame, "audio up to", audioEnd, "clock", at(o.clock()));
-      await halt();
-      debug("stop: halted");
-      await output.finalize();
-      debug("stop: finalized");
-      await pipeline.finish();
-      debug("stop: pipeline done", pipeline.written);
-      return sink.close(name);
-    },
+    stop: () =>
+      finishing(sink, name, async () => {
+        debug("stop: frames up to", lastFrame, "audio up to", audioEnd, "clock", at(o.clock()));
+        await halt();
+        debug("stop: halted");
+        await output.finalize();
+        debug("stop: finalized");
+        await pipeline.finish();
+        debug("stop: pipeline done", pipeline.written);
+        return sink.close(name);
+      }),
     async cancel() {
       await halt().catch(() => {});
       await output.cancel().catch(() => {});
@@ -301,15 +312,18 @@ async function recordMediaRecorder(
     bytes: () => pipeline.written,
     pause: () => rec.state === "recording" && rec.pause(),
     resume: () => rec.state === "paused" && rec.resume(),
-    async stop() {
-      await new Promise<void>((ok) => {
-        rec.addEventListener("stop", () => ok(), { once: true });
-        rec.stop();
-      });
-      await chain;
-      await pipeline.finish();
-      return sink.close(name);
-    },
+    stop: () =>
+      finishing(sink, name, async () => {
+        // Already inactive when its tracks ended by themselves.
+        if (rec.state !== "inactive")
+          await new Promise<void>((ok) => {
+            rec.addEventListener("stop", () => ok(), { once: true });
+            rec.stop();
+          });
+        await chain;
+        await pipeline.finish();
+        return sink.close(name);
+      }),
     async cancel() {
       if (rec.state !== "inactive") rec.stop();
       await chain.catch(() => {});

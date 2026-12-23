@@ -3,11 +3,14 @@
  * but only activated when the user accepts the "Update available" banner
  * (never mid-call).
  */
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import { trustedScriptUrl } from "../security";
+import { wouldLose } from "./busy";
 
 export const updateReady = signal(false);
 let waiting: ServiceWorker | null = null;
+/** The update was accepted in this tab. */
+let accepted = false;
 
 export function registerServiceWorker(): void {
   if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
@@ -36,11 +39,18 @@ export function registerServiceWorker(): void {
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloading || !waiting) return;
     reloading = true;
-    location.reload();
+    // Accepted in another tab: this one waits until it has nothing to interrupt.
+    let done = false;
+    effect(() => {
+      if (done || (!accepted && wouldLose())) return;
+      done = true;
+      location.reload();
+    });
   });
 }
 
 export function applyUpdate(): void {
+  accepted = true;
   if (waiting) waiting.postMessage({ type: "skip-waiting" });
   else location.reload();
 }

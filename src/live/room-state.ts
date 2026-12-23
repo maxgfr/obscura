@@ -22,3 +22,5 @@ export type RoomState =
 
 export const room = signal<RoomState>({ kind: "off" });
 export const peers = signal<Peer[]>([]);
+/** This page is a friend's: waiting to join a room, or in it. */
+export const joined = signal(false);

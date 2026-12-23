@@ -47,6 +47,7 @@ test("a recording cut by a closed tab is kept, playable up to the cut", async ({
   }
 
   await page.getByTestId("delete-recording").click();
+  await page.getByTestId("confirm-delete").click();
   await expect(page.getByTestId("recordings")).toHaveCount(0);
   await ctx.close();
 });

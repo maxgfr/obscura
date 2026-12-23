@@ -5,6 +5,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Icon } from "./Icons";
+import { Toasts } from "./Toasts";
 
 export function Sheet(props: {
   open: boolean;
@@ -51,6 +52,7 @@ export function Sheet(props: {
           {props.children}
         </div>
       )}
+      {props.open && <Toasts />}
     </dialog>
   );
 }
