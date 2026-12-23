@@ -7,7 +7,7 @@
  * that is not part of the picture (selection, placeholders) is drawn here.
  */
 import type { Layer, Scene } from "../studio/scene";
-import { FULL_VS, LAYER_FS, MASK_FS, MIX_FS, QUAD_VS } from "./shaders";
+import { FULL_VS, LAYER_FS, MASK_FS, MAX_MASKS, MIX_FS, QUAD_VS } from "./shaders";
 
 export interface LayerSource {
   el: TexImageSource;
@@ -32,8 +32,6 @@ interface Tex {
 }
 
 type Uniforms = Record<string, WebGLUniformLocation | null>;
-
-export const MAX_MASKS = 8;
 
 function hex(c: string): [number, number, number] {
   const n = Number.parseInt(c.slice(1), 16);
@@ -271,7 +269,7 @@ export class Compositor {
       if (!layer.visible || layer.opacity <= 0) continue;
       if (layer.kind === "mic") continue;
       if (layer.kind === "mask") {
-        if (masks.length < MAX_MASKS) masks.push(layer);
+        masks.push(layer);
         continue;
       }
       let rect: [number, number, number, number] = [

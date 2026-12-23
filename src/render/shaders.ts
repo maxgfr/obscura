@@ -1,4 +1,11 @@
 /** GLSL for the compositor. Layers are quads drawn into a scene buffer; masks and fades run as full-screen passes. */
+import { LIMITS } from "../studio/scene";
+
+/**
+ * As many as a scene may hold layers, so that none is ever left out. They take
+ * 3 uniform vectors each, 96 of the 224 every WebGL 2 device has at least.
+ */
+export const MAX_MASKS = LIMITS.layers;
 
 export const QUAD_VS = `#version 300 es
 in vec2 a_pos;
@@ -76,14 +83,14 @@ in vec2 v_uv;
 uniform sampler2D u_tex;
 uniform vec2 u_canvas;
 uniform int u_count;
-uniform vec4 u_rects[8];   // x, y, w, h (fractions, y down)
-uniform vec4 u_colors[8];  // rgb, mode (0 = solid, 1 = pixelate)
-uniform float u_blocks[8];
+uniform vec4 u_rects[${MAX_MASKS}];   // x, y, w, h (fractions, y down)
+uniform vec4 u_colors[${MAX_MASKS}];  // rgb, mode (0 = solid, 1 = pixelate)
+uniform float u_blocks[${MAX_MASKS}];
 out vec4 o;
 void main() {
   vec2 p = vec2(v_uv.x, 1.0 - v_uv.y);  // y down, like the rects
   vec4 c = texture(u_tex, v_uv);
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < ${MAX_MASKS}; i++) {
     if (i >= u_count) break;
     vec4 r = u_rects[i];
     if (p.x >= r.x && p.y >= r.y && p.x <= r.x + r.z && p.y <= r.y + r.w) {
