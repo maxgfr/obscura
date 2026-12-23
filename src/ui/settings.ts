@@ -59,3 +59,16 @@ effect(() => {
 export function setSettings(patch: Partial<Settings>): void {
   settings.value = { ...settings.value, ...patch };
 }
+
+/**
+ * Takes what another tab saved: this one would otherwise write its older copy back over it with
+ * its next change, and encryption turned on there would go off by itself. Read from the storage,
+ * not from the event: what is taken is written again, and must not undo a later change.
+ */
+export function followOtherTabs(target: EventTarget): void {
+  target.addEventListener("storage", (e) => {
+    const { key, newValue } = e as StorageEvent;
+    if (key === SETTINGS_KEY && newValue) settings.value = load();
+  });
+}
+if (typeof window !== "undefined") followOtherTabs(window);
