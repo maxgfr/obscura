@@ -229,6 +229,8 @@ test("another tab sees a recording in progress, and its update waits for the end
     const other = await ctx.newPage();
     await other.goto("/");
     await other.getByTestId("open-recordings").click();
+    // Its text is there a moment before the sheet opens, and Escape would then come too early.
+    await expect(other.getByTestId("recordings")).toBeVisible();
     await expect(other.getByTestId("recordings")).toContainText("Recording…");
     await expect(other.getByTestId("recordings")).not.toContainText("Interrupted");
     await other.keyboard.press("Escape");
