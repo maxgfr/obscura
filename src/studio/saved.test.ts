@@ -115,6 +115,21 @@ describe("undo", () => {
     expect(store.redo()).toBe(false);
   });
 
+  test("undone back to what another tab had saved, it is saved so", async () => {
+    const d = mine();
+    const { store, data } = await start(JSON.stringify(d));
+    const saved = () => JSON.parse(data.get("obscura.studio.v1") ?? "") as StudioDoc;
+    const raw = JSON.stringify({ ...d, scenes: d.scenes.slice(0, 1) });
+    data.set("obscura.studio.v1", raw);
+    store.adoptSaved(raw);
+    store.addScene();
+    await Bun.sleep(300);
+    expect(saved().scenes).toHaveLength(2);
+    expect(store.undo()).toBe(true);
+    await Bun.sleep(300);
+    expect(saved().scenes).toHaveLength(1);
+  });
+
   test("a drag is one step, and a recording keeps its canvas", async () => {
     const { store } = await start(JSON.stringify(mine()));
     const layer = store.doc.value.scenes[0]?.layers[1];

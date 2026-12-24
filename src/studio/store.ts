@@ -124,6 +124,7 @@ effect(() => {
   const d = doc.value;
   clearTimeout(saveTimer);
   saveTimer = d === adopted ? undefined : setTimeout(flush, 250);
+  adopted = null; // an undo back to it is an edit like any other
 });
 
 // Closing the tab right after an edit must not lose it.
