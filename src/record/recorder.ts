@@ -320,9 +320,9 @@ async function recordMediaRecorder(
   failed.catch(() => {});
   rec.ondataavailable = (e) => {
     if (!e.data.size) return;
-    chain = chain
-      .then(async () => pipeline.push(new Uint8Array(await e.data.arrayBuffer())))
-      .catch((err: unknown) => fail(err instanceof Error ? err : new Error(String(err))));
+    // After a part that is lost nothing more is written, and `stop` tells of it too.
+    chain = chain.then(async () => pipeline.push(new Uint8Array(await e.data.arrayBuffer())));
+    chain.catch((err: unknown) => fail(err instanceof Error ? err : new Error(String(err))));
   };
   rec.onerror = () => fail(new Error("recording failed"));
   rec.start(1000);

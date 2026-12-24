@@ -44,3 +44,15 @@ test("two recordings of the same second are both kept", async () => {
   ]);
   for (const r of listed) await deleteRecording(r.name);
 });
+
+test("a last part that cannot be read is told, not saved as a whole recording", async () => {
+  word = "lost";
+  const { arrayBuffer } = Blob.prototype;
+  Blob.prototype.arrayBuffer = () => Promise.reject(new Error("the disk is full"));
+  try {
+    await expect((await startRecording(options)).stop()).rejects.toThrow("the disk is full");
+  } finally {
+    Blob.prototype.arrayBuffer = arrayBuffer;
+  }
+  for (const r of await listRecordings()) await deleteRecording(r.name);
+});
