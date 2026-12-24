@@ -36,9 +36,13 @@ export function parseSettings(raw: unknown): Settings {
   };
 }
 
+/** What is in localStorage, as last read or written by this page. */
+let stored: string | null = null;
+
 function load(): Settings {
   try {
-    const raw = globalThis.localStorage?.getItem(SETTINGS_KEY);
+    const raw = globalThis.localStorage?.getItem(SETTINGS_KEY) ?? null;
+    stored = raw;
     return raw ? parseSettings(JSON.parse(raw)) : DEFAULTS;
   } catch {
     return DEFAULTS;
@@ -48,16 +52,28 @@ function load(): Settings {
 export const settings = signal<Settings>(load());
 
 effect(() => {
-  const s = settings.value;
+  const json = JSON.stringify(settings.value);
   try {
-    globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(s));
+    globalThis.localStorage?.setItem(SETTINGS_KEY, json);
+    stored = json;
   } catch {
     // Blocked storage: preferences last for this session.
   }
 });
 
+/** The settings to change: another tab may have saved some that this one has not heard of yet. */
+function latest(): Settings {
+  try {
+    const now = globalThis.localStorage?.getItem(SETTINGS_KEY) ?? null;
+    if (now !== null && now !== stored) return load();
+  } catch {
+    // Blocked storage: this page's own.
+  }
+  return settings.value;
+}
+
 export function setSettings(patch: Partial<Settings>): void {
-  settings.value = { ...settings.value, ...patch };
+  settings.value = { ...latest(), ...patch };
 }
 
 /**
