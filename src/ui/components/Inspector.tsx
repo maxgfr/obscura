@@ -157,7 +157,7 @@ function CaptureControls({ layer }: { layer: Layer }): JSX.Element | null {
           <button
             type="button"
             class="btn sm"
-            onClick={() => layer.source && engine?.release(layer.source)}
+            onClick={() => layer.source && engine?.stop(layer.source)}
           >
             <Icon name="stop" size={15} /> Stop
           </button>

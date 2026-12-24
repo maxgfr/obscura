@@ -76,6 +76,23 @@ test("records the program to fragmented MP4, written to disk as it goes", async 
   await ctx.close();
 });
 
+test("a microphone stopped from its panel stays off when the scene changes", async ({
+  browser,
+}) => {
+  const { page, ctx } = await studio(browser);
+  const captures = page.getByTestId("captures").getByRole("listitem");
+  await expect(captures).toHaveCount(1);
+  await page.getByTestId("layer-mic").click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(captures).toHaveCount(0);
+  await page.keyboard.press("2");
+  await page.keyboard.press("1");
+  // A microphone takes a moment to open.
+  await page.waitForTimeout(1000);
+  await expect(captures).toHaveCount(0);
+  await ctx.close();
+});
+
 test("records WebM when chosen", async ({ browser }) => {
   const { page, errors, ctx } = await studio(browser);
   await page.getByTestId("open-settings").click();
