@@ -74,24 +74,32 @@ export async function refreshLibrary(): Promise<void> {
   storage.value = await storageEstimate();
 }
 
-let wakeLock: { release(): Promise<void> } | null = null;
+type WakeLock = { release(): Promise<void> };
+let wakeLock: WakeLock | null = null;
 
-async function holdWake(on: boolean): Promise<void> {
+async function requestWake(): Promise<void> {
+  if (document.visibilityState === "hidden") return;
   try {
-    if (on) {
-      wakeLock =
-        (await (
-          navigator as {
-            wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> };
-          }
-        ).wakeLock?.request("screen")) ?? null;
-    } else {
-      await wakeLock?.release();
-      wakeLock = null;
-    }
+    wakeLock =
+      (await (
+        navigator as { wakeLock?: { request(t: "screen"): Promise<WakeLock> } }
+      ).wakeLock?.request("screen")) ?? null;
   } catch {
     wakeLock = null;
   }
+}
+
+/** Keeps the screen awake. The browser lets go of it with a hidden tab: asked again on return. */
+async function holdWake(on: boolean): Promise<void> {
+  if (on) {
+    document.addEventListener("visibilitychange", requestWake);
+    await requestWake();
+    return;
+  }
+  document.removeEventListener("visibilitychange", requestWake);
+  const held = wakeLock;
+  wakeLock = null;
+  await held?.release().catch(() => {});
 }
 
 /** Why a recording failed, in words: the browser says "QuotaExceededError" for a full disk. */

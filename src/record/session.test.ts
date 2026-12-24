@@ -2,7 +2,17 @@ import { afterEach, expect, test } from "bun:test";
 import { effect } from "@preact/signals";
 import { wouldLose } from "../ui/busy";
 import { DEFAULTS, parseSettings } from "../ui/settings";
-import { cancelCountdown, countIn, notStarted, rec, secondsLeft } from "./session";
+import {
+  cancelCountdown,
+  countIn,
+  notStarted,
+  type Program,
+  rec,
+  secondsLeft,
+  startRecording,
+  stopRecording,
+} from "./session";
+import { deleteRecording, listRecordings } from "./storage";
 
 afterEach(() => {
   rec.value = { kind: "idle" };
@@ -57,4 +67,69 @@ test("no countdown unless it is asked for, and an unknown one is dropped", async
   expect(await countIn(0)).toBe(true);
   expect(rec.value.kind).toBe("starting");
   expect(await countIn(0)).toBe(false);
+});
+
+test("the screen is kept awake again after the tab was hidden during a recording", async () => {
+  // As the browser does: a lock is dropped with the tab, and none is given while it is hidden.
+  let awake = false;
+  const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  const show = (visibilityState: string) => {
+    page.visibilityState = visibilityState;
+    if (visibilityState === "hidden") awake = false;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  const request = async () => {
+    if (page.visibilityState === "hidden") throw new Error("NotAllowedError");
+    awake = true;
+    const release = async () => {
+      awake = false;
+    };
+    return { release };
+  };
+  class Recorder extends EventTarget {
+    static isTypeSupported = () => true;
+    state = "recording";
+    start(): void {}
+    stop(): void {
+      this.state = "inactive";
+      this.dispatchEvent(new Event("stop"));
+    }
+  }
+  const globals: Record<string, unknown> = {
+    document: page,
+    MediaRecorder: Recorder,
+    MediaStream: class {},
+  };
+  const before = Object.fromEntries(
+    Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
+  );
+  for (const [k, value] of Object.entries(globals))
+    Object.defineProperty(globalThis, k, { value, configurable: true });
+  Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+  try {
+    await countIn(0);
+    await startRecording({ video: {}, audio: {}, size: {} } as unknown as Program);
+    await Bun.sleep(0);
+    expect(awake).toBe(true);
+    show("hidden");
+    expect(awake).toBe(false);
+    show("visible");
+    await Bun.sleep(0);
+    expect(awake).toBe(true);
+
+    await stopRecording();
+    await Bun.sleep(0);
+    expect(awake).toBe(false);
+    show("hidden");
+    show("visible");
+    await Bun.sleep(0);
+    expect(awake).toBe(false);
+  } finally {
+    for (const r of await listRecordings()) await deleteRecording(r.name);
+    Reflect.deleteProperty(navigator, "wakeLock");
+    for (const [k, d] of Object.entries(before)) {
+      if (d) Object.defineProperty(globalThis, k, d);
+      else Reflect.deleteProperty(globalThis, k);
+    }
+  }
 });
