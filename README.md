@@ -5,6 +5,8 @@ screen, a camera, overlays and an audio mixer, recorded to MP4 or WebM. It is
 frontend only: no account, no server, no upload. The recording page cannot connect
 anywhere.
 
+[![Demo: a tab and a camera bubble are composed into one picture, recorded while presenting, then found as a video file ready to save](docs/demo.webp)](https://maxgfr.github.io/obscura/)
+
 **→ [obscura.maxgfr.fr](https://obscura.maxgfr.fr/)** · installable as an app, works offline.
 The [`obscura` CLI](#cli) opens encrypted recordings and repairs interrupted ones.
 
