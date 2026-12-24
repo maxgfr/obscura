@@ -113,10 +113,17 @@ export interface Program {
 
 let endCountdown: ((go: boolean) => void) | null = null;
 
-/** Wait before a recording. False when it was cancelled, or when something else is under way. */
+/**
+ * Wait before a recording. False when it was cancelled, or when something else is under way.
+ * When true, the recording counts as starting: `startRecording` or `notStarted` must follow, with
+ * no idle instant in between, when a waiting update would reload the page.
+ */
 export async function countIn(seconds: number): Promise<boolean> {
   if (rec.value.kind !== "idle") return false;
-  if (seconds <= 0) return true;
+  if (seconds <= 0) {
+    rec.value = { kind: "starting" };
+    return true;
+  }
   recError.value = null;
   rec.value = { kind: "countdown", endsAt: performance.now() + seconds * 1000 };
   const go = await new Promise<boolean>((done) => {
@@ -127,7 +134,7 @@ export async function countIn(seconds: number): Promise<boolean> {
     };
   });
   endCountdown = null;
-  rec.value = { kind: "idle" };
+  rec.value = { kind: go ? "starting" : "idle" };
   return go;
 }
 
@@ -135,14 +142,19 @@ export function cancelCountdown(): void {
   endCountdown?.(false);
 }
 
+/** After `countIn`, when no recording followed. */
+export function notStarted(): void {
+  if (rec.value.kind === "starting") rec.value = { kind: "idle" };
+}
+
 /** Whole seconds left before the recording starts, never 0 while it is still to come. */
 export function secondsLeft(s: RecState, now: number): number {
   return s.kind === "countdown" ? Math.max(1, Math.ceil((s.endsAt - now) / 1000)) : 0;
 }
 
+/** Once `countIn` said so. */
 export async function startRecording(p: Program): Promise<void> {
-  if (rec.value.kind !== "idle") return;
-  rec.value = { kind: "starting" };
+  if (rec.value.kind !== "starting") return;
   recError.value = null;
   try {
     void persistStorage();

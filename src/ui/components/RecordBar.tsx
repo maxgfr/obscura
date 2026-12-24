@@ -7,6 +7,7 @@ import {
   countIn,
   elapsed,
   lastSaved,
+  notStarted,
   rec,
   recError,
   sealKey,
@@ -44,20 +45,24 @@ export async function record(onNeedKey: () => void): Promise<void> {
   // Asked within the click: a browser may refuse it later.
   const sound = e.mixer.resume();
   if (!(await countIn(settings.value.countdown))) return;
-  await sound;
-  // Encryption may have been turned on during the countdown.
-  if (lacksKey(onNeedKey)) return;
-  await startRecording({
-    canvas: e.canvas,
-    video: e.videoTrack,
-    audio: e.mixer.track,
-    clock: () => e.mixer.now,
-    tap: (fn) => e.mixer.tap(fn),
-    onFrame: (fn) => {
-      e.frameHook = fn;
-    },
-    size: doc.value.canvas,
-  });
+  try {
+    await sound;
+    // Encryption may have been turned on during the countdown.
+    if (lacksKey(onNeedKey)) return;
+    await startRecording({
+      canvas: e.canvas,
+      video: e.videoTrack,
+      audio: e.mixer.track,
+      clock: () => e.mixer.now,
+      tap: (fn) => e.mixer.tap(fn),
+      onFrame: (fn) => {
+        e.frameHook = fn;
+      },
+      size: doc.value.canvas,
+    });
+  } finally {
+    notStarted();
+  }
 }
 
 export function RecordBar(props: { onNeedKey: () => void; onPip?: () => void }): JSX.Element {
