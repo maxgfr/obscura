@@ -17,15 +17,15 @@
     "vectors": "bun scripts/vectors.ts"
   },
   "dependencies": {
-    "@noble/curves": "2.5.1",
+    "@noble/curves": "2.5.2",
     "@preact/signals": "2.12.0",
     "@sapphi-red/web-noise-suppressor": "0.4.2",
     "mediabunny": "1.66.8",
-    "pqbox": "1.4.2",
+    "pqbox": "1.4.3",
     "preact": "11.3.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@playwright/test": "1.66.1",
     "@types/bun": "1.5.0",
     "typescript": "7.1.2"
